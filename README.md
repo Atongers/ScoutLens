@@ -12,7 +12,7 @@ Transparent single-player scouting with clean-room per-90 analytics, position pe
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-[Features](#features) · [Visual Preview](#visual-preview) · [Quick Start](#quick-start) · [Data Modes](#data-modes) · [Technical Details](#technical-details) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Features](#features) · [Visual Preview](#visual-preview) · [Quick Start](#quick-start) · [Data Modes](#data-modes) · [Technical Details](#technical-details) · [Contributing](#contributing)
 
 </div>
 
@@ -202,17 +202,6 @@ $env:SCOUTLENS_DATA_MODE = "fixture"
 ```
 
 </details>
-
----
-
-## Roadmap
-
-- [x] **v0.1 MVP (Phases 0–2)** — La Liga (`2025/26` & `2026/27`) search, single-player profile, raw/per-90/percentiles, reliability metadata, SQLite cache, and 4 `mplsoccer` charts.
-- [ ] **Phase 3** — Transparent, rule-based Hidden Gem Score v0.1 with configurable role weights.
-- [ ] **Phase 4** — ML player similarity & clustering (`scikit-learn`).
-- [ ] **Phase 5+** — PostgreSQL migration, Docker deployment, and guarded AI scouting narrative layer.
-
-*Intentionally out of scope for ScoutLens: live match center, fantasy/betting tools, and video/optical tracking.*
 
 ---
 
