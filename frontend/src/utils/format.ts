@@ -93,47 +93,93 @@ export function getSampleTierMeta(tier: SampleTier): {
 } {
   switch (tier) {
     case "zero_minutes":
-      return { label: "0 mins (No Per-90)", tone: "danger" };
+      return { label: "0 mins", tone: "danger" };
     case "very_small_sample":
       return { label: "Very Small (<450')", tone: "warning" };
     case "small_sample":
       return { label: "Small (450–899')", tone: "caution" };
     case "sufficient":
-      return { label: "Sufficient (>=900')", tone: "success" };
+      return { label: "900+ mins", tone: "success" };
   }
 }
 
 export function getSourceLabel(source: DataSourceLiteral): string {
   switch (source) {
     case "local-fixture":
-      return "Local Fixture";
+      return "Sample Dataset";
     case "sqlite-cache":
-      return "SQLite Cache";
+      return "La Liga Stats";
     case "api-football":
-      return "API-Football";
+      return "La Liga Stats";
   }
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  appearances: "Appearances",
+  lineups: "Starts",
+  minutes: "Minutes",
+  rating: "Match Rating",
+  shots_total: "Shots",
+  shots_on: "Shots on Target",
+  goals_total: "Goals",
+  goals_conceded: "Goals Conceded",
+  assists: "Assists",
+  saves: "Saves",
+  passes_total: "Total Passes",
+  passes_key: "Key Passes",
+  passes_accuracy: "Pass Accuracy",
+  tackles_total: "Tackles",
+  tackles_blocks: "Blocks",
+  tackles_interceptions: "Interceptions",
+  duels_total: "Total Duels",
+  duels_won: "Duels Won",
+  dribbles_attempts: "Dribble Attempts",
+  dribbles_success: "Successful Dribbles",
+  dribbles_past: "Dribbled Past",
+  fouls_drawn: "Fouls Drawn",
+  fouls_committed: "Fouls Committed",
+  cards_yellow: "Yellow Cards",
+  cards_yellowred: "Second Yellows",
+  cards_red: "Red Cards",
+  penalty_won: "Penalties Won",
+  penalty_committed: "Penalties Conceded",
+  penalty_scored: "Penalties Scored",
+  penalty_missed: "Penalties Missed",
+  penalty_saved: "Penalties Saved",
+};
+
+export function formatFieldName(field: string): string {
+  const mapped = FIELD_LABELS[field];
+  if (mapped) {
+    return mapped;
+  }
+  return field
+    .split("_")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 export function getModeLabel(mode: DataMode): string {
   switch (mode) {
     case "fixture":
-      return "Offline Fixture";
+      return "Sample Data";
     case "live":
-      return "Live API";
+      return "Live Data";
     case "auto":
-      return "Auto (Cache-First)";
+      return "Auto";
   }
 }
 
 export function describeValidationWarning(code: string): string {
   if (code === "peer_group_single_player") {
-    return "Only 1 active player in this league/season/position peer cohort.";
+    return "Only 1 active player in this league, season, and position group.";
   }
   if (code === "small_peer_group") {
-    return "Small peer cohort (<5 active players); percentiles have coarse granularity.";
+    return "Small comparison group (<5 active players); percentiles may be less granular.";
   }
   if (code === "unknown_position_cohort" || code.startsWith("unknown_position:")) {
-    return "Player position is unmapped; cohort percentile reliability is limited.";
+    return "Player position is unmapped; peer comparison is limited.";
   }
   if (code === "zero_minutes_with_appearances") {
     return "Appearances recorded with 0 minutes played.";
@@ -142,18 +188,18 @@ export function describeValidationWarning(code: string): string {
     return "Match actions recorded while minutes are 0 or unreported.";
   }
   if (code.startsWith("inconsistent_")) {
-    return "Reported sub-stat exceeds parent total in provider payload.";
+    return "A reported sub-stat exceeds its parent total in the source data.";
   }
   if (code.startsWith("negative_value:")) {
-    return "Negative numeric value flagged in provider payload.";
+    return "A negative stat value was flagged in the source data.";
   }
   if (code.startsWith("out_of_range:")) {
-    return "Rate/rating value outside expected domain bounds.";
+    return "A percentage or rating value fell outside expected bounds.";
   }
   if (code.startsWith("duplicate_grain:")) {
-    return "Duplicate (player, team, league, season) record merged deterministically.";
+    return "Duplicate season entries were merged automatically.";
   }
-  return "Data quality check flagged on provider record.";
+  return "Minor data consistency note on this season record.";
 }
 
 export function getPercentileTone(percentile: number | null | undefined): string {
