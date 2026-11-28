@@ -43,3 +43,6 @@ desktop.ini
 *.swp
 *.swo
 *~
+
+# Local agent rules & skills
+.agents/
