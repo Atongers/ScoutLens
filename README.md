@@ -209,4 +209,4 @@ $env:SCOUTLENS_DATA_MODE = "fixture"
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for setup guidelines, clean-room analytics rules, and PR checklists, or open an issue using our [GitHub templates](.github/ISSUE_TEMPLATE).
 
-Released under the [MIT License](LICENSE).
+See [CHANGELOG.md](CHANGELOG.md) for release history. Released under the [MIT License](LICENSE).
