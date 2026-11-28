@@ -1,0 +1,62 @@
+name: "Feature Request"
+description: "Propose an enhancement for ScoutLens v0.1 MVP (Phases 0–2) or the post-Phase 2 roadmap"
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for suggesting an improvement to **ScoutLens**!
+        Please review our current milestone scope before submitting:
+        - **v0.1 MVP (Phases 0–2)**: Single-player search, La Liga (`league_id=140`) seasons `2025` & `2026`, raw/per-90/peer-group percentiles, data validation & reliability metadata, and >=3 `mplsoccer` charts.
+        - **Deferred (Post-Phase 2)**: Hidden Gem Score, ML similarity/clustering, AI narrative assistant, market value prediction, live match center, fantasy/betting, CV/tracking, and multi-league expansion.
+
+  - type: dropdown
+    id: scope_tier
+    attributes:
+      label: Roadmap Scope
+      description: Which roadmap phase does this proposal belong to?
+      options:
+        - "v0.1 MVP Improvement (Phases 0–2)"
+        - "Post-Phase 2 Roadmap (Deferred scope)"
+        - "Developer Experience / Tests / Documentation"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - "Ingestion & Caching"
+        - "Validation & Reliability"
+        - "Per-90 & Percentile Analytics"
+        - "mplsoccer Visualizations"
+        - "FastAPI Endpoints"
+        - "Frontend UI/UX"
+        - "Tests / DX / Docs"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Scouting / Engineering Problem
+      description: What problem does this solve, and who benefits?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior & Acceptance Criteria
+      description: Describe the desired behavior, API/UI impact, and testable acceptance criteria.
+    validations:
+      required: true
+
+  - type: textarea
+    id: integrity_notes
+    attributes:
+      label: Analytics & Clean-Room Notes
+      description: "Note any 0 vs. None, small-sample, grain, or pure-math implications (no copied OSS analytics logic)."
