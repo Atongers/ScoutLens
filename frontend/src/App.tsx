@@ -339,14 +339,6 @@ export function App() {
           )}
         </section>
       </main>
-
-      <footer className="mvp-footer">
-        <span>
-          ScoutLens v0.1 MVP · Open-Source Football Player Intelligence (Phases 0–2:
-          La Liga Single-Player Search, Per-90, Peer Percentiles, Reliability &amp;
-          mplsoccer Charts)
-        </span>
-      </footer>
     </div>
   );
 }
