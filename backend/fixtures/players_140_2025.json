@@ -1,0 +1,751 @@
+{
+  "get": "players",
+  "parameters": {
+    "league": "140",
+    "season": "2025"
+  },
+  "errors": [],
+  "results": 23,
+  "paging": {
+    "current": 1,
+    "total": 1
+  },
+  "response": [
+    {
+      "player": {
+        "id": 762,
+        "name": "Vinícius Júnior",
+        "firstname": "Vinícius José",
+        "lastname": "Paixão de Oliveira Júnior",
+        "age": 25,
+        "birth": { "date": "2000-07-12", "place": "São Gonçalo", "country": "Brazil" },
+        "nationality": "Brazil",
+        "height": "176 cm",
+        "weight": "73 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/762.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 32, "lineups": 30, "minutes": 2640, "number": 7, "position": "Attacker", "rating": "7.85", "captain": false },
+          "substitutes": { "in": 2, "out": 8, "bench": 2 },
+          "shots": { "total": 96, "on": 45 },
+          "goals": { "total": 18, "conceded": 0, "assists": 11, "saves": null },
+          "passes": { "total": 1120, "key": 64, "accuracy": "81" },
+          "tackles": { "total": 24, "blocks": 2, "interceptions": 10 },
+          "duels": { "total": 340, "won": 168 },
+          "dribbles": { "attempts": 148, "success": 82, "past": null },
+          "fouls": { "drawn": 74, "committed": 29 },
+          "cards": { "yellow": 6, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 4, "commited": 0, "scored": 2, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 278,
+        "name": "Kylian Mbappé",
+        "firstname": "Kylian",
+        "lastname": "Mbappé Lottin",
+        "age": 27,
+        "birth": { "date": "1998-12-20", "place": "Paris", "country": "France" },
+        "nationality": "France",
+        "height": "178 cm",
+        "weight": "75 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/278.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 33, "lineups": 32, "minutes": 2790, "number": 9, "position": "Attacker", "rating": "7.92", "captain": false },
+          "substitutes": { "in": 1, "out": 6, "bench": 1 },
+          "shots": { "total": 124, "on": 62 },
+          "goals": { "total": 24, "conceded": 0, "assists": 6, "saves": null },
+          "passes": { "total": 910, "key": 44, "accuracy": "83" },
+          "tackles": { "total": 12, "blocks": 1, "interceptions": 6 },
+          "duels": { "total": 275, "won": 132 },
+          "dribbles": { "attempts": 118, "success": 64, "past": null },
+          "fouls": { "drawn": 48, "committed": 18 },
+          "cards": { "yellow": 3, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 3, "commited": 0, "scored": 6, "missed": 1, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 386828,
+        "name": "Lamine Yamal",
+        "firstname": "Lamine",
+        "lastname": "Yamal Nasraoui Ebana",
+        "age": 18,
+        "birth": { "date": "2007-07-13", "place": "Esplugues de Llobregat", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "180 cm",
+        "weight": "72 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/386828.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 529, "name": "FC Barcelona", "logo": "https://media.api-sports.io/football/teams/529.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 31, "lineups": 28, "minutes": 2480, "number": 19, "position": "Attacker", "rating": "7.72", "captain": false },
+          "substitutes": { "in": 3, "out": 10, "bench": 3 },
+          "shots": { "total": 82, "on": 35 },
+          "goals": { "total": 11, "conceded": 0, "assists": 15, "saves": null },
+          "passes": { "total": 1180, "key": 72, "accuracy": "82" },
+          "tackles": { "total": 31, "blocks": 3, "interceptions": 14 },
+          "duels": { "total": 330, "won": 172 },
+          "dribbles": { "attempts": 156, "success": 89, "past": null },
+          "fouls": { "drawn": 62, "committed": 21 },
+          "cards": { "yellow": 3, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 2, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 521,
+        "name": "Robert Lewandowski",
+        "firstname": "Robert",
+        "lastname": "Lewandowski",
+        "age": 37,
+        "birth": { "date": "1988-08-21", "place": "Warszawa", "country": "Poland" },
+        "nationality": "Poland",
+        "height": "185 cm",
+        "weight": "81 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/521.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 529, "name": "FC Barcelona", "logo": "https://media.api-sports.io/football/teams/529.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 32, "lineups": 29, "minutes": 2510, "number": 9, "position": "Attacker", "rating": "7.61", "captain": false },
+          "substitutes": { "in": 3, "out": 9, "bench": 3 },
+          "shots": { "total": 102, "on": 54 },
+          "goals": { "total": 22, "conceded": 0, "assists": 4, "saves": null },
+          "passes": { "total": 680, "key": 28, "accuracy": "79" },
+          "tackles": { "total": 14, "blocks": 4, "interceptions": 5 },
+          "duels": { "total": 248, "won": 115 },
+          "dribbles": { "attempts": 34, "success": 18, "past": null },
+          "fouls": { "drawn": 36, "committed": 31 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 1, "commited": 0, "scored": 4, "missed": 1, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 154,
+        "name": "Julián Álvarez",
+        "firstname": "Julián",
+        "lastname": "Álvarez",
+        "age": 26,
+        "birth": { "date": "2000-01-31", "place": "Calchín", "country": "Argentina" },
+        "nationality": "Argentina",
+        "height": "170 cm",
+        "weight": "71 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/154.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 530, "name": "Atlético Madrid", "logo": "https://media.api-sports.io/football/teams/530.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 31, "lineups": 28, "minutes": 2410, "number": 19, "position": "Attacker", "rating": "7.48", "captain": false },
+          "substitutes": { "in": 3, "out": 11, "bench": 3 },
+          "shots": { "total": 79, "on": 38 },
+          "goals": { "total": 15, "conceded": 0, "assists": 6, "saves": null },
+          "passes": { "total": 790, "key": 46, "accuracy": "81" },
+          "tackles": { "total": 34, "blocks": 3, "interceptions": 14 },
+          "duels": { "total": 240, "won": 112 },
+          "dribbles": { "attempts": 62, "success": 34, "past": null },
+          "fouls": { "drawn": 39, "committed": 24 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 2, "commited": 0, "scored": 3, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 184,
+        "name": "Nico Williams",
+        "firstname": "Nicholas",
+        "lastname": "Williams Arthuer",
+        "age": 23,
+        "birth": { "date": "2002-07-12", "place": "Pamplona", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "181 cm",
+        "weight": "67 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/184.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 531, "name": "Athletic Club", "logo": "https://media.api-sports.io/football/teams/531.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 28, "lineups": 26, "minutes": 2230, "number": 10, "position": "Attacker", "rating": "7.34", "captain": false },
+          "substitutes": { "in": 2, "out": 12, "bench": 2 },
+          "shots": { "total": 68, "on": 27 },
+          "goals": { "total": 8, "conceded": 0, "assists": 9, "saves": null },
+          "passes": { "total": 760, "key": 52, "accuracy": "77" },
+          "tackles": { "total": 25, "blocks": 2, "interceptions": 11 },
+          "duels": { "total": 290, "won": 139 },
+          "dribbles": { "attempts": 134, "success": 68, "past": null },
+          "fouls": { "drawn": 51, "committed": 22 },
+          "cards": { "yellow": 3, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 2, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 284400,
+        "name": "Endrick",
+        "firstname": "Endrick Felipe",
+        "lastname": "Moreira de Sousa",
+        "age": 19,
+        "birth": { "date": "2006-07-21", "place": "Taguatinga", "country": "Brazil" },
+        "nationality": "Brazil",
+        "height": "173 cm",
+        "weight": "66 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/284400.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 16, "lineups": 3, "minutes": 410, "number": 16, "position": "Attacker", "rating": "6.84", "captain": false },
+          "substitutes": { "in": 13, "out": 3, "bench": 15 },
+          "shots": { "total": 18, "on": 9 },
+          "goals": { "total": 4, "conceded": 0, "assists": 1, "saves": null },
+          "passes": { "total": 115, "key": 6, "accuracy": "76" },
+          "tackles": { "total": 4, "blocks": 0, "interceptions": 1 },
+          "duels": { "total": 56, "won": 25 },
+          "dribbles": { "attempts": 19, "success": 9, "past": null },
+          "fouls": { "drawn": 11, "committed": 9 },
+          "cards": { "yellow": 2, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 133609,
+        "name": "Pedri",
+        "firstname": "Pedro",
+        "lastname": "González López",
+        "age": 23,
+        "birth": { "date": "2002-11-25", "place": "Tegueste", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "174 cm",
+        "weight": "60 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/133609.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 529, "name": "FC Barcelona", "logo": "https://media.api-sports.io/football/teams/529.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 31, "lineups": 30, "minutes": 2590, "number": 8, "position": "Midfielder", "rating": "7.68", "captain": false },
+          "substitutes": { "in": 1, "out": 8, "bench": 1 },
+          "shots": { "total": 34, "on": 14 },
+          "goals": { "total": 5, "conceded": 0, "assists": 8, "saves": null },
+          "passes": { "total": 2040, "key": 66, "accuracy": "90" },
+          "tackles": { "total": 54, "blocks": 5, "interceptions": 31 },
+          "duels": { "total": 265, "won": 152 },
+          "dribbles": { "attempts": 68, "success": 46, "past": null },
+          "fouls": { "drawn": 56, "committed": 20 },
+          "cards": { "yellow": 3, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 129718,
+        "name": "Jude Bellingham",
+        "firstname": "Jude Victor William",
+        "lastname": "Bellingham",
+        "age": 22,
+        "birth": { "date": "2003-06-29", "place": "Stourbridge", "country": "England" },
+        "nationality": "England",
+        "height": "186 cm",
+        "weight": "75 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/129718.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 31, "lineups": 31, "minutes": 2680, "number": 5, "position": "Midfielder", "rating": "7.74", "captain": false },
+          "substitutes": { "in": 0, "out": 6, "bench": 0 },
+          "shots": { "total": 68, "on": 32 },
+          "goals": { "total": 13, "conceded": 0, "assists": 9, "saves": null },
+          "passes": { "total": 1490, "key": 49, "accuracy": "88" },
+          "tackles": { "total": 52, "blocks": 7, "interceptions": 24 },
+          "duels": { "total": 345, "won": 196 },
+          "dribbles": { "attempts": 78, "success": 49, "past": null },
+          "fouls": { "drawn": 64, "committed": 34 },
+          "cards": { "yellow": 6, "yellowred": 0, "red": 1 },
+          "penalty": { "won": 2, "commited": 0, "scored": 1, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 756,
+        "name": "Federico Valverde",
+        "firstname": "Federico Santiago",
+        "lastname": "Valverde Dipetta",
+        "age": 27,
+        "birth": { "date": "1998-07-22", "place": "Montevideo", "country": "Uruguay" },
+        "nationality": "Uruguay",
+        "height": "182 cm",
+        "weight": "78 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/756.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 34, "lineups": 33, "minutes": 2880, "number": 8, "position": "Midfielder", "rating": "7.56", "captain": true },
+          "substitutes": { "in": 1, "out": 4, "bench": 1 },
+          "shots": { "total": 56, "on": 21 },
+          "goals": { "total": 6, "conceded": 0, "assists": 6, "saves": null },
+          "passes": { "total": 1820, "key": 41, "accuracy": "89" },
+          "tackles": { "total": 66, "blocks": 11, "interceptions": 39 },
+          "duels": { "total": 295, "won": 176 },
+          "dribbles": { "attempts": 46, "success": 31, "past": null },
+          "fouls": { "drawn": 27, "committed": 28 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 47380,
+        "name": "Álex Baena",
+        "firstname": "Alejandro",
+        "lastname": "Baena Rodríguez",
+        "age": 24,
+        "birth": { "date": "2001-07-20", "place": "Roquetas de Mar", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "174 cm",
+        "weight": "68 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/47380.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 533, "name": "Villarreal", "logo": "https://media.api-sports.io/football/teams/533.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 30, "lineups": 29, "minutes": 2540, "number": 16, "position": "Midfielder", "rating": "7.51", "captain": false },
+          "substitutes": { "in": 1, "out": 9, "bench": 1 },
+          "shots": { "total": 52, "on": 22 },
+          "goals": { "total": 7, "conceded": 0, "assists": 12, "saves": null },
+          "passes": { "total": 1340, "key": 78, "accuracy": "82" },
+          "tackles": { "total": 39, "blocks": 3, "interceptions": 18 },
+          "duels": { "total": 260, "won": 132 },
+          "dribbles": { "attempts": 61, "success": 35, "past": null },
+          "fouls": { "drawn": 54, "committed": 35 },
+          "cards": { "yellow": 8, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 1, "commited": 0, "scored": 1, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 47445,
+        "name": "Martín Zubimendi",
+        "firstname": "Martín",
+        "lastname": "Zubimendi Ibáñez",
+        "age": 27,
+        "birth": { "date": "1999-02-02", "place": "Donostia-San Sebastián", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "181 cm",
+        "weight": "74 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/47445.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 548, "name": "Real Sociedad", "logo": "https://media.api-sports.io/football/teams/548.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 32, "lineups": 31, "minutes": 2710, "number": 4, "position": "Midfielder", "rating": "7.29", "captain": false },
+          "substitutes": { "in": 1, "out": 4, "bench": 1 },
+          "shots": { "total": 22, "on": 8 },
+          "goals": { "total": 2, "conceded": 0, "assists": 3, "saves": null },
+          "passes": { "total": 1760, "key": 24, "accuracy": "88" },
+          "tackles": { "total": 72, "blocks": 14, "interceptions": 49 },
+          "duels": { "total": 310, "won": 189 },
+          "dribbles": { "attempts": 31, "success": 21, "past": null },
+          "fouls": { "drawn": 38, "committed": 32 },
+          "cards": { "yellow": 6, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 18420,
+        "name": "Bryan Gil",
+        "firstname": "Bryan",
+        "lastname": "Gil Salvatierra",
+        "age": 25,
+        "birth": { "date": "2001-02-11", "place": "Barbate", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "175 cm",
+        "weight": "60 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/18420.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 547, "name": "Girona FC", "logo": "https://media.api-sports.io/football/teams/547.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 11, "lineups": 7, "minutes": 620, "number": 20, "position": "Midfielder", "rating": "6.95", "captain": false },
+          "substitutes": { "in": 4, "out": 5, "bench": 4 },
+          "shots": { "total": 14, "on": 5 },
+          "goals": { "total": 2, "conceded": 0, "assists": 2, "saves": null },
+          "passes": { "total": 270, "key": 15, "accuracy": "79" },
+          "tackles": { "total": 13, "blocks": 1, "interceptions": 6 },
+          "duels": { "total": 88, "won": 42 },
+          "dribbles": { "attempts": 34, "success": 18, "past": null },
+          "fouls": { "drawn": 19, "committed": 9 },
+          "cards": { "yellow": 2, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 1, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 296667,
+        "name": "Gavi",
+        "firstname": "Pablo Martín",
+        "lastname": "Páez Gavira",
+        "age": 21,
+        "birth": { "date": "2004-08-05", "place": "Los Palacios y Villafranca", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "173 cm",
+        "weight": "70 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/296667.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 529, "name": "FC Barcelona", "logo": "https://media.api-sports.io/football/teams/529.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 14, "lineups": 8, "minutes": 740, "number": 6, "position": "Midfielder", "rating": "7.12", "captain": false },
+          "substitutes": { "in": 6, "out": 4, "bench": 7 },
+          "shots": { "total": 12, "on": 5 },
+          "goals": { "total": 1, "conceded": 0, "assists": 2, "saves": null },
+          "passes": { "total": 460, "key": 14, "accuracy": "88" },
+          "tackles": { "total": 26, "blocks": 2, "interceptions": 11 },
+          "duels": { "total": 114, "won": 64 },
+          "dribbles": { "attempts": 18, "success": 12, "past": null },
+          "fouls": { "drawn": 22, "committed": 19 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 386829,
+        "name": "Pau Cubarsí",
+        "firstname": "Pau",
+        "lastname": "Cubarsí Paredes",
+        "age": 19,
+        "birth": { "date": "2007-01-22", "place": "Estanyol", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "184 cm",
+        "weight": "75 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/386829.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 529, "name": "FC Barcelona", "logo": "https://media.api-sports.io/football/teams/529.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 31, "lineups": 29, "minutes": 2620, "number": 2, "position": "Defender", "rating": "7.32", "captain": false },
+          "substitutes": { "in": 2, "out": 4, "bench": 2 },
+          "shots": { "total": 9, "on": 3 },
+          "goals": { "total": 0, "conceded": 0, "assists": 2, "saves": null },
+          "passes": { "total": 2180, "key": 12, "accuracy": "93" },
+          "tackles": { "total": 51, "blocks": 22, "interceptions": 44 },
+          "duels": { "total": 210, "won": 141 },
+          "dribbles": { "attempts": 11, "success": 9, "past": 14 },
+          "fouls": { "drawn": 18, "committed": 24 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 747,
+        "name": "Antonio Rüdiger",
+        "firstname": "Antonio",
+        "lastname": "Rüdiger",
+        "age": 33,
+        "birth": { "date": "1993-03-03", "place": "Berlin", "country": "Germany" },
+        "nationality": "Germany",
+        "height": "190 cm",
+        "weight": "85 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/747.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 31, "lineups": 31, "minutes": 2740, "number": 22, "position": "Defender", "rating": "7.26", "captain": false },
+          "substitutes": { "in": 0, "out": 2, "bench": 0 },
+          "shots": { "total": 18, "on": 6 },
+          "goals": { "total": 2, "conceded": 0, "assists": 1, "saves": null },
+          "passes": { "total": 1680, "key": 6, "accuracy": "91" },
+          "tackles": { "total": 46, "blocks": 27, "interceptions": 39 },
+          "duels": { "total": 235, "won": 162 },
+          "dribbles": { "attempts": 8, "success": 6, "past": 12 },
+          "fouls": { "drawn": 19, "committed": 29 },
+          "cards": { "yellow": 6, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 1, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 47274,
+        "name": "Dani Vivian",
+        "firstname": "Daniel",
+        "lastname": "Vivian Moreno",
+        "age": 26,
+        "birth": { "date": "1999-07-05", "place": "Vitoria-Gasteiz", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "184 cm",
+        "weight": "79 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/47274.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 531, "name": "Athletic Club", "logo": "https://media.api-sports.io/football/teams/531.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 30, "lineups": 29, "minutes": 2580, "number": 3, "position": "Defender", "rating": "7.21", "captain": false },
+          "substitutes": { "in": 1, "out": 2, "bench": 2 },
+          "shots": { "total": 14, "on": 5 },
+          "goals": { "total": 3, "conceded": 0, "assists": 0, "saves": null },
+          "passes": { "total": 1290, "key": 5, "accuracy": "86" },
+          "tackles": { "total": 58, "blocks": 25, "interceptions": 47 },
+          "duels": { "total": 248, "won": 166 },
+          "dribbles": { "attempts": 7, "success": 5, "past": 15 },
+          "fouls": { "drawn": 14, "committed": 26 },
+          "cards": { "yellow": 5, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 47438,
+        "name": "Robin Le Normand",
+        "firstname": "Robin Aimé Robert",
+        "lastname": "Le Normand",
+        "age": 29,
+        "birth": { "date": "1996-11-11", "place": "Pabu", "country": "France" },
+        "nationality": "Spain",
+        "height": "187 cm",
+        "weight": "83 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/47438.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 530, "name": "Atlético Madrid", "logo": "https://media.api-sports.io/football/teams/530.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 28, "lineups": 27, "minutes": 2390, "number": 24, "position": "Defender", "rating": "7.14", "captain": false },
+          "substitutes": { "in": 1, "out": 3, "bench": 2 },
+          "shots": { "total": 11, "on": 4 },
+          "goals": { "total": 1, "conceded": 0, "assists": 0, "saves": null },
+          "passes": { "total": 1310, "key": 4, "accuracy": "89" },
+          "tackles": { "total": 49, "blocks": 21, "interceptions": 38 },
+          "duels": { "total": 225, "won": 147 },
+          "dribbles": { "attempts": 6, "success": 4, "past": 16 },
+          "fouls": { "drawn": 16, "committed": 33 },
+          "cards": { "yellow": 7, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 1, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 47301,
+        "name": "Marcos Llorente",
+        "firstname": "Marcos",
+        "lastname": "Llorente Moreno",
+        "age": 31,
+        "birth": { "date": "1995-01-30", "place": "Madrid", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "184 cm",
+        "weight": "74 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/47301.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 530, "name": "Atlético Madrid", "logo": "https://media.api-sports.io/football/teams/530.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 30, "lineups": 28, "minutes": 2520, "number": 14, "position": "Defender", "rating": "7.28", "captain": false },
+          "substitutes": { "in": 2, "out": 5, "bench": 2 },
+          "shots": { "total": 24, "on": 10 },
+          "goals": { "total": 3, "conceded": 0, "assists": 6, "saves": null },
+          "passes": { "total": 1140, "key": 32, "accuracy": "84" },
+          "tackles": { "total": 62, "blocks": 12, "interceptions": 34 },
+          "duels": { "total": 230, "won": 136 },
+          "dribbles": { "attempts": 42, "success": 27, "past": 18 },
+          "fouls": { "drawn": 24, "committed": 25 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 1, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 1627,
+        "name": "José Gayà",
+        "firstname": "José Luis",
+        "lastname": "Gayà Peña",
+        "age": 30,
+        "birth": { "date": "1995-05-25", "place": "Pedreguer", "country": "Spain" },
+        "nationality": "Spain",
+        "height": "172 cm",
+        "weight": "66 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/1627.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 532, "name": "Valencia CF", "logo": "https://media.api-sports.io/football/teams/532.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 22, "lineups": 21, "minutes": 1890, "number": 14, "position": "Defender", "rating": "7.04", "captain": true },
+          "substitutes": { "in": 1, "out": 3, "bench": 1 },
+          "shots": { "total": 12, "on": 4 },
+          "goals": { "total": 1, "conceded": 0, "assists": 4, "saves": null },
+          "passes": { "total": 920, "key": 28, "accuracy": "82" },
+          "tackles": { "total": 44, "blocks": 8, "interceptions": 26 },
+          "duels": { "total": 168, "won": 96 },
+          "dribbles": { "attempts": 26, "success": 15, "past": 15 },
+          "fouls": { "drawn": 21, "committed": 17 },
+          "cards": { "yellow": 4, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 395111,
+        "name": "Jesús Fortea",
+        "firstname": "Jesús",
+        "lastname": "Fortea Tejedo",
+        "age": 18,
+        "birth": { "date": "2007-03-26", "place": "Albal", "country": "Spain" },
+        "nationality": "Spain",
+        "height": null,
+        "weight": null,
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/395111.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 0, "lineups": 0, "minutes": null, "number": 38, "position": "Defender", "rating": null, "captain": false },
+          "substitutes": { "in": 0, "out": 0, "bench": 4 },
+          "shots": { "total": 0, "on": 0 },
+          "goals": { "total": 0, "conceded": 0, "assists": 0, "saves": null },
+          "passes": { "total": 0, "key": 0, "accuracy": null },
+          "tackles": { "total": 0, "blocks": 0, "interceptions": 0 },
+          "duels": { "total": 0, "won": 0 },
+          "dribbles": { "attempts": 0, "success": 0, "past": 0 },
+          "fouls": { "drawn": 0, "committed": 0 },
+          "cards": { "yellow": 0, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": null }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 730,
+        "name": "Thibaut Courtois",
+        "firstname": "Thibaut Nicolas Marc",
+        "lastname": "Courtois",
+        "age": 33,
+        "birth": { "date": "1992-05-11", "place": "Bree", "country": "Belgium" },
+        "nationality": "Belgium",
+        "height": "200 cm",
+        "weight": "96 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/730.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 541, "name": "Real Madrid", "logo": "https://media.api-sports.io/football/teams/541.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 30, "lineups": 30, "minutes": 2700, "number": 1, "position": "Goalkeeper", "rating": "7.38", "captain": false },
+          "substitutes": { "in": 0, "out": 0, "bench": 2 },
+          "shots": { "total": 0, "on": 0 },
+          "goals": { "total": 0, "conceded": 24, "assists": 0, "saves": 86 },
+          "passes": { "total": 760, "key": 1, "accuracy": "80" },
+          "tackles": { "total": 0, "blocks": 0, "interceptions": 1 },
+          "duels": { "total": 14, "won": 12 },
+          "dribbles": { "attempts": 0, "success": 0, "past": 0 },
+          "fouls": { "drawn": 5, "committed": 0 },
+          "cards": { "yellow": 1, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": 2 }
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 54,
+        "name": "Jan Oblak",
+        "firstname": "Jan",
+        "lastname": "Oblak",
+        "age": 33,
+        "birth": { "date": "1993-01-07", "place": "Škofja Loka", "country": "Slovenia" },
+        "nationality": "Slovenia",
+        "height": "188 cm",
+        "weight": "87 kg",
+        "injured": false,
+        "photo": "https://media.api-sports.io/football/players/54.png"
+      },
+      "statistics": [
+        {
+          "team": { "id": 530, "name": "Atlético Madrid", "logo": "https://media.api-sports.io/football/teams/530.png" },
+          "league": { "id": 140, "name": "La Liga", "country": "Spain", "logo": "https://media.api-sports.io/football/leagues/140.png", "season": 2025 },
+          "games": { "appearences": 32, "lineups": 32, "minutes": 2880, "number": 13, "position": "Goalkeeper", "rating": "7.41", "captain": true },
+          "substitutes": { "in": 0, "out": 0, "bench": 0 },
+          "shots": { "total": 0, "on": 0 },
+          "goals": { "total": 0, "conceded": 22, "assists": 0, "saves": 92 },
+          "passes": { "total": 720, "key": 0, "accuracy": "74" },
+          "tackles": { "total": 0, "blocks": 0, "interceptions": 0 },
+          "duels": { "total": 12, "won": 11 },
+          "dribbles": { "attempts": 0, "success": 0, "past": 0 },
+          "fouls": { "drawn": 4, "committed": 0 },
+          "cards": { "yellow": 1, "yellowred": 0, "red": 0 },
+          "penalty": { "won": 0, "commited": 0, "scored": 0, "missed": 0, "saved": 1 }
+        }
+      ]
+    }
+  ]
+}

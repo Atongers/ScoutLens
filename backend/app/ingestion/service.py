@@ -1,0 +1,388 @@
+"""Cache-first ingestion coordinator routing between SQLite, live API, and local fixtures."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.config import Settings
+from app.ingestion.api_football import ApiFootballClient
+from app.ingestion.base import ProviderResponse, utc_now_iso
+from app.ingestion.exceptions import (
+    MissingApiKeyError,
+    ProviderAuthError,
+    ProviderPlanError,
+    ProviderRateLimitError,
+    ProviderTransportError,
+    redact_secret,
+)
+from app.ingestion.local_fixture import LocalFixtureProvider
+from app.schemas.player import NormalizedPlayerSeason
+from app.schemas.provider import DataSourceLiteral
+from app.storage.repository import CacheRepository, compute_params_hash
+from app.validation.pipeline import validate_and_normalize_response
+
+logger = logging.getLogger(__name__)
+
+
+class IngestionResult(BaseModel):
+    """Structured outcome returned by IngestionService operations."""
+
+    records: list[NormalizedPlayerSeason] = Field(default_factory=list)
+    source: DataSourceLiteral
+    is_cached: bool
+    fetched_at: str
+    fallback_used: bool = False
+    rejected_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
+class IngestionService:
+    """Coordinates SQLite cache-first lookup, mode routing, validation, and audit logging."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        cache: CacheRepository,
+        live_client: ApiFootballClient | None = None,
+        fixture_provider: LocalFixtureProvider | None = None,
+    ) -> None:
+        self.settings = settings
+        self.cache = cache
+        self.fixture_provider = fixture_provider or LocalFixtureProvider(settings.fixtures_dir)
+        self.live_client = live_client
+        if self.live_client is None and settings.has_api_key:
+            self.live_client = ApiFootballClient(
+                api_key=settings.get_api_key_value(),
+                base_url=settings.api_football_base_url,
+                timeout=settings.request_timeout_seconds,
+                max_pages=settings.max_pages_per_query,
+            )
+
+    @staticmethod
+    def _canonical_players_params(
+        league_id: int,
+        season: int,
+        search: str | None = None,
+        player_id: int | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "league": int(league_id),
+            "season": int(season),
+        }
+        if search is not None and search.strip():
+            params["search"] = search.strip().lower()
+        if player_id is not None:
+            params["id"] = int(player_id)
+        return params
+
+    def _query_matching_records(
+        self,
+        league_id: int,
+        season: int,
+        search: str | None = None,
+        player_id: int | None = None,
+    ) -> list[NormalizedPlayerSeason]:
+        if player_id is not None:
+            return self.cache.get_player_records(
+                player_id=player_id,
+                league_id=league_id,
+                season=season,
+            )
+        return self.cache.query_players(
+            league_id=league_id,
+            season=season,
+            search=search,
+        )
+
+    def _fetch_from_provider(
+        self,
+        *,
+        league_id: int,
+        season: int,
+        search: str | None,
+        player_id: int | None,
+    ) -> tuple[ProviderResponse, bool, list[str]]:
+        """Execute provider selection and fallback according to settings.data_mode."""
+        mode = self.settings.data_mode
+        warnings: list[str] = []
+
+        if mode == "fixture":
+            response = self.fixture_provider.fetch_players(
+                league_id=league_id,
+                season=season,
+                search=search,
+                player_id=player_id,
+            )
+            return response, False, warnings
+
+        # Live API-Football /players rejects search strings < 4 chars, so fetch full league
+        # roster when search is short and let SQLite cache satisfy the short query locally.
+        live_search = search
+        if live_search is not None and len(live_search.strip()) < 4:
+            live_search = None
+
+        if mode == "live":
+            if self.live_client is None:
+                raise MissingApiKeyError(
+                    "Live mode requires an API_KEY; none is configured.",
+                    source="api-football",
+                    endpoint="/players",
+                )
+            response = self.live_client.fetch_players(
+                league_id=league_id,
+                season=season,
+                search=live_search,
+                player_id=player_id,
+            )
+            return response, False, warnings
+
+        # mode == "auto"
+        if self.live_client is None or not self.settings.has_api_key:
+            response = self.fixture_provider.fetch_players(
+                league_id=league_id,
+                season=season,
+                search=search,
+                player_id=player_id,
+            )
+            return response, False, warnings
+
+        try:
+            response = self.live_client.fetch_players(
+                league_id=league_id,
+                season=season,
+                search=live_search,
+                player_id=player_id,
+            )
+            return response, False, warnings
+        except (
+            MissingApiKeyError,
+            ProviderAuthError,
+            ProviderPlanError,
+            ProviderRateLimitError,
+            ProviderTransportError,
+        ) as exc:
+            safe_reason = redact_secret(str(exc), self.settings.get_api_key_value())
+            logger.warning(
+                "Live API-Football fetch failed (%s); falling back to local fixtures.",
+                safe_reason,
+            )
+            warnings.append(f"fallback_to_fixture:{type(exc).__name__}")
+            response = self.fixture_provider.fetch_players(
+                league_id=league_id,
+                season=season,
+                search=None if (search is not None and len(search.strip()) < 4) else search,
+                player_id=player_id,
+            )
+            return response, True, warnings
+
+    def ingest_players(
+        self,
+        league_id: int = 140,
+        season: int = 2026,
+        search: str | None = None,
+        player_id: int | None = None,
+        force_refresh: bool = False,
+    ) -> IngestionResult:
+        """Fetch, validate, and cache player-season statistics with cache-first lookup."""
+        cleaned_search = search.strip() if search is not None and search.strip() else None
+        uses_live_provider = self.settings.data_mode == "live" or (
+            self.settings.data_mode == "auto"
+            and self.live_client is not None
+            and self.settings.has_api_key
+        )
+        is_short_live_search = (
+            cleaned_search is not None
+            and len(cleaned_search) < 4
+            and uses_live_provider
+        )
+
+        # In live/auto mode with <4-char search, check full-league snapshot first so we never
+        # call live API with <4 chars and reuse cached league roster across short queries.
+        snapshot_params = self._canonical_players_params(
+            league_id=league_id,
+            season=season,
+            search=None if is_short_live_search else cleaned_search,
+            player_id=player_id,
+        )
+        params_hash = compute_params_hash(snapshot_params)
+
+        if not force_refresh:
+            cached_snapshot = self.cache.get_raw_snapshot("/players", params_hash)
+            reused_full_snapshot = False
+            if cached_snapshot is None and (cleaned_search is not None or player_id is not None):
+                full_season_hash = compute_params_hash(
+                    self._canonical_players_params(league_id=league_id, season=season)
+                )
+                full_snapshot = self.cache.get_raw_snapshot("/players", full_season_hash)
+                if full_snapshot is not None:
+                    is_truncated = bool(
+                        (full_snapshot.payload.get("paging") or {}).get("truncated", False)
+                    )
+                    if player_id is None:
+                        cached_snapshot = full_snapshot
+                        reused_full_snapshot = True
+                    elif not is_truncated or self.cache.get_player_records(
+                        player_id=player_id,
+                        league_id=league_id,
+                        season=season,
+                    ):
+                        cached_snapshot = full_snapshot
+                        reused_full_snapshot = True
+            if cached_snapshot is not None:
+                records = self._query_matching_records(
+                    league_id=league_id,
+                    season=season,
+                    search=cleaned_search,
+                    player_id=player_id,
+                )
+                # Avoid re-validating and upserting an already-materialized full-season
+                # snapshot when a filtered query legitimately matches 0 rows.
+                should_materialize = (
+                    not self.cache.has_cached_season(league_id, season)
+                    if reused_full_snapshot
+                    else True
+                )
+                if not records and cached_snapshot.payload.get("response") and should_materialize:
+                    validation = validate_and_normalize_response(
+                        cached_snapshot.payload,
+                        source=cached_snapshot.source,
+                        fetched_at=cached_snapshot.fetched_at,
+                        very_small_threshold=self.settings.very_small_sample_minutes,
+                        small_threshold=self.settings.small_sample_minutes,
+                    )
+                    if validation.records:
+                        self.cache.upsert_player_season_stats(validation.records)
+                    records = self._query_matching_records(
+                        league_id=league_id,
+                        season=season,
+                        search=cleaned_search,
+                        player_id=player_id,
+                    )
+                return IngestionResult(
+                    records=records,
+                    source="sqlite-cache",
+                    is_cached=True,
+                    fetched_at=cached_snapshot.fetched_at,
+                    fallback_used=False,
+                )
+
+        run_id = str(uuid.uuid4())
+        started_at = utc_now_iso()
+        secret = self.settings.get_api_key_value()
+
+        try:
+            response, fallback_used, provider_warnings = self._fetch_from_provider(
+                league_id=league_id,
+                season=season,
+                search=cleaned_search,
+                player_id=player_id,
+            )
+        except Exception as exc:
+            safe_error = redact_secret(str(exc), secret)
+            failed_source = getattr(exc, "source", None)
+            if failed_source not in ("api-football", "local-fixture"):
+                failed_source = "api-football" if uses_live_provider else "local-fixture"
+            self.cache.record_ingestion_run(
+                run_id=run_id,
+                league_id=league_id,
+                season=season,
+                source=failed_source,
+                status="failed",
+                records_fetched=0,
+                records_upserted=0,
+                warnings_count=0,
+                error_message=safe_error,
+                started_at=started_at,
+                finished_at=utc_now_iso(),
+            )
+            raise
+
+        validation = validate_and_normalize_response(
+            response.payload,
+            source=response.source,
+            fetched_at=response.fetched_at,
+            very_small_threshold=self.settings.very_small_sample_minutes,
+            small_threshold=self.settings.small_sample_minutes,
+        )
+
+        # Store snapshot under the canonical params actually fetched (full league for short live search).
+        effective_params = self._canonical_players_params(
+            league_id=league_id,
+            season=season,
+            search=None if is_short_live_search else cleaned_search,
+            player_id=player_id,
+        )
+        effective_hash = compute_params_hash(effective_params)
+
+        self.cache.save_raw_snapshot(
+            endpoint="/players",
+            params_hash=effective_hash,
+            payload=response.payload,
+            source=response.source,
+            fetched_at=response.fetched_at,
+            params=effective_params,
+        )
+        upserted_count = self.cache.upsert_player_season_stats(validation.records)
+
+        all_warnings = [*provider_warnings, *validation.warnings]
+        if fallback_used:
+            status = "fallback"
+        elif validation.rejected_count > 0:
+            status = "partial"
+        else:
+            status = "success"
+
+        raw_count = len(response.payload.get("response") or [])
+        self.cache.record_ingestion_run(
+            run_id=run_id,
+            league_id=league_id,
+            season=season,
+            source=response.source,
+            status=status,
+            records_fetched=raw_count,
+            records_upserted=upserted_count,
+            warnings_count=len(all_warnings),
+            error_message="; ".join(provider_warnings) if provider_warnings else None,
+            started_at=started_at,
+            finished_at=utc_now_iso(),
+        )
+
+        # Filter to requested query (e.g. <4-char search after full-league live fetch).
+        if is_short_live_search and cleaned_search is not None:
+            result_records = self._query_matching_records(
+                league_id=league_id,
+                season=season,
+                search=cleaned_search,
+                player_id=player_id,
+            )
+        else:
+            result_records = validation.records
+
+        return IngestionResult(
+            records=result_records,
+            source=response.source,
+            is_cached=False,
+            fetched_at=response.fetched_at,
+            fallback_used=fallback_used,
+            rejected_count=validation.rejected_count,
+            warnings=all_warnings,
+        )
+
+    def ensure_season_cached(
+        self,
+        league_id: int = 140,
+        season: int = 2026,
+        force_refresh: bool = False,
+    ) -> IngestionResult:
+        """Ensure the complete (league_id, season) dataset is ingested and cached."""
+        return self.ingest_players(
+            league_id=league_id,
+            season=season,
+            search=None,
+            player_id=None,
+            force_refresh=force_refresh,
+        )

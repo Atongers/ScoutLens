@@ -1,0 +1,14 @@
+{
+  "get": "players/seasons",
+  "parameters": {},
+  "errors": [],
+  "results": 2,
+  "paging": {
+    "current": 1,
+    "total": 1
+  },
+  "response": [
+    2025,
+    2026
+  ]
+}

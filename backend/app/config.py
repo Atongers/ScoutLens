@@ -1,0 +1,225 @@
+"""Application configuration and secret-safe environment loading for ScoutLens."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from dotenv import dotenv_values
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BACKEND_DIR.parent
+DEFAULT_ENV_FILE = REPO_ROOT / ".env"
+DEFAULT_FIXTURES_DIR = BACKEND_DIR / "fixtures"
+DEFAULT_DB_PATH = BACKEND_DIR / "data" / "scoutlens.db"
+
+DEFAULT_API_BASE_URL = "https://v3.football.api-sports.io"
+DEFAULT_LEAGUE_ID = 140
+DEFAULT_LEAGUE_NAME = "La Liga"
+DEFAULT_SEASONS: tuple[int, ...] = (2025, 2026)
+
+VERY_SMALL_SAMPLE_MINUTES = 450
+SMALL_SAMPLE_MINUTES = 900
+
+DataMode = Literal["auto", "fixture", "live"]
+_VALID_DATA_MODES = frozenset({"auto", "fixture", "live"})
+
+
+class Settings(BaseModel):
+    """Immutable runtime settings with secret redaction for API credentials."""
+
+    model_config = ConfigDict(frozen=True)
+
+    api_key: SecretStr | None = Field(default=None, repr=False)
+    api_football_base_url: str = DEFAULT_API_BASE_URL
+    data_mode: DataMode = "auto"
+    db_path: Path = DEFAULT_DB_PATH
+    fixtures_dir: Path = DEFAULT_FIXTURES_DIR
+    default_league_id: int = DEFAULT_LEAGUE_ID
+    default_league_name: str = DEFAULT_LEAGUE_NAME
+    default_seasons: tuple[int, ...] = DEFAULT_SEASONS
+    very_small_sample_minutes: int = VERY_SMALL_SAMPLE_MINUTES
+    small_sample_minutes: int = SMALL_SAMPLE_MINUTES
+    request_timeout_seconds: float = 15.0
+    max_pages_per_query: int = 20
+    cors_origins: tuple[str, ...] = (
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+        "http://localhost:3000",
+    )
+
+    @field_validator("api_football_base_url")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        if not cleaned:
+            raise ValueError("api_football_base_url must not be empty")
+        return cleaned
+
+    @field_validator("very_small_sample_minutes", "small_sample_minutes")
+    @classmethod
+    def _positive_threshold(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("Sample minute thresholds must be positive integers")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_sample_thresholds(self) -> Settings:
+        if self.very_small_sample_minutes >= self.small_sample_minutes:
+            raise ValueError(
+                "very_small_sample_minutes must be strictly less than small_sample_minutes"
+            )
+        return self
+
+    @property
+    def has_api_key(self) -> bool:
+        """Return True when a non-blank API key is configured."""
+        return self.get_api_key_value() is not None
+
+    def get_api_key_value(self) -> str | None:
+        """Return the raw API key string only when needed for HTTP headers."""
+        if self.api_key is None:
+            return None
+        value = self.api_key.get_secret_value().strip()
+        return value or None
+
+    def __repr__(self) -> str:
+        # Never expose api_key contents in repr output or tracebacks.
+        key_state = "SecretStr('**********')" if self.has_api_key else "None"
+        return (
+            "Settings("
+            f"api_key={key_state}, "
+            f"api_football_base_url={self.api_football_base_url!r}, "
+            f"data_mode={self.data_mode!r}, "
+            f"db_path={self.db_path!r}, "
+            f"fixtures_dir={self.fixtures_dir!r}, "
+            f"default_league_id={self.default_league_id!r}, "
+            f"default_seasons={self.default_seasons!r}, "
+            f"very_small_sample_minutes={self.very_small_sample_minutes!r}, "
+            f"small_sample_minutes={self.small_sample_minutes!r}"
+            ")"
+        )
+
+    def __str__(self) -> str:
+        return self.__repr__()
+
+
+def _parse_seasons(raw_value: str | None) -> tuple[int, ...]:
+    if raw_value is None or not raw_value.strip():
+        return DEFAULT_SEASONS
+    parsed: list[int] = []
+    for chunk in raw_value.split(","):
+        token = chunk.strip()
+        if not token:
+            continue
+        parsed.append(int(token))
+    if not parsed:
+        return DEFAULT_SEASONS
+    return tuple(parsed)
+
+
+def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
+    if raw_value is None or not raw_value.strip():
+        return default
+    value = int(raw_value.strip())
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+    return value
+
+
+def _resolve_path(raw_value: str | None, default: Path) -> Path:
+    if raw_value is None or not raw_value.strip():
+        return default
+    candidate = Path(raw_value.strip())
+    if candidate.is_absolute():
+        return candidate
+    # Align repo-root-relative paths (e.g. "backend/data/scoutlens.db") regardless of cwd.
+    if candidate.parts and candidate.parts[0] == "backend":
+        return REPO_ROOT / candidate
+    return candidate
+
+
+def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Settings:
+    """Load Settings from environment variables with optional .env fallback.
+
+    Process environment variables take precedence over `.env`. If either
+    `API_KEY` or `API_FOOTBALL_KEY` is explicitly defined in `os.environ`
+    (even as an empty string), `.env` credential values are ignored so tests
+    can deterministically force keyless execution.
+    """
+    if env_file is not None:
+        resolved_env_file = env_file
+    else:
+        env_override = os.environ.get("SCOUTLENS_ENV_FILE")
+        resolved_env_file = Path(env_override) if env_override else DEFAULT_ENV_FILE
+
+    file_values: dict[str, str | None] = {}
+    if use_dotenv and resolved_env_file.is_file():
+        file_values = dict(dotenv_values(resolved_env_file))
+
+    def _resolve_env(key: str) -> str | None:
+        if key in os.environ:
+            return os.environ[key]
+        return file_values.get(key)
+
+    # Resolve API_KEY primary, API_FOOTBALL_KEY fallback, respecting explicit env overrides.
+    if "API_KEY" in os.environ or "API_FOOTBALL_KEY" in os.environ:
+        raw_api_key = os.environ.get("API_KEY", "").strip() or os.environ.get(
+            "API_FOOTBALL_KEY", ""
+        ).strip()
+    else:
+        raw_api_key = (file_values.get("API_KEY") or "").strip() or (
+            file_values.get("API_FOOTBALL_KEY") or ""
+        ).strip()
+
+    api_key = SecretStr(raw_api_key) if raw_api_key else None
+
+    raw_mode = (_resolve_env("SCOUTLENS_DATA_MODE") or "auto").strip().lower()
+    if raw_mode not in _VALID_DATA_MODES:
+        raise ValueError(
+            f"Invalid SCOUTLENS_DATA_MODE={raw_mode!r}; expected one of {sorted(_VALID_DATA_MODES)}"
+        )
+    data_mode: DataMode = raw_mode  # type: ignore[assignment]
+
+    db_path = _resolve_path(_resolve_env("SCOUTLENS_DB_PATH"), DEFAULT_DB_PATH)
+    fixtures_dir = _resolve_path(_resolve_env("SCOUTLENS_FIXTURES_DIR"), DEFAULT_FIXTURES_DIR)
+    base_url = (_resolve_env("API_FOOTBALL_BASE_URL") or DEFAULT_API_BASE_URL).strip()
+    default_league_id = _parse_positive_int(
+        _resolve_env("SCOUTLENS_DEFAULT_LEAGUE_ID"),
+        DEFAULT_LEAGUE_ID,
+        "SCOUTLENS_DEFAULT_LEAGUE_ID",
+    )
+    default_seasons = _parse_seasons(_resolve_env("SCOUTLENS_DEFAULT_SEASONS"))
+    very_small_minutes = _parse_positive_int(
+        _resolve_env("SCOUTLENS_VERY_SMALL_SAMPLE_MINUTES"),
+        VERY_SMALL_SAMPLE_MINUTES,
+        "SCOUTLENS_VERY_SMALL_SAMPLE_MINUTES",
+    )
+    small_minutes = _parse_positive_int(
+        _resolve_env("SCOUTLENS_SMALL_SAMPLE_MINUTES"),
+        SMALL_SAMPLE_MINUTES,
+        "SCOUTLENS_SMALL_SAMPLE_MINUTES",
+    )
+
+    return Settings(
+        api_key=api_key,
+        api_football_base_url=base_url,
+        data_mode=data_mode,
+        db_path=db_path,
+        fixtures_dir=fixtures_dir,
+        default_league_id=default_league_id,
+        default_seasons=default_seasons,
+        very_small_sample_minutes=very_small_minutes,
+        small_sample_minutes=small_minutes,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_cached_settings() -> Settings:
+    """Return a cached Settings instance for dependency injection."""
+    return get_settings()
