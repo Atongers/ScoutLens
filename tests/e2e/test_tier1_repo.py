@@ -65,19 +65,22 @@ def test_t1_repo_02_monorepo_directory_layout(repo_root: Path) -> None:
 @pytest.mark.tier1
 def test_t1_repo_03_github_issue_and_pr_templates_valid(repo_root: Path) -> None:
     issue_dir = repo_root / ".github" / "ISSUE_TEMPLATE"
-    bug_yml = issue_dir / "bug_report.yml"
-    feat_yml = issue_dir / "feature_request.yml"
+    bug_md = issue_dir / "bug_report.md"
+    feat_md = issue_dir / "feature_request.md"
     cfg_yml = issue_dir / "config.yml"
     pr_tpl = repo_root / ".github" / "PULL_REQUEST_TEMPLATE.md"
 
-    for path in (bug_yml, feat_yml, cfg_yml, pr_tpl):
+    for path in (bug_md, feat_md, cfg_yml, pr_tpl):
         assert path.is_file(), f"Missing GitHub community template: {path}"
 
-    for form_path in (bug_yml, feat_yml):
-        parsed = yaml.safe_load(form_path.read_text(encoding="utf-8"))
-        assert isinstance(parsed, dict), f"Template must parse to YAML mapping: {form_path}"
-        for key in ("name", "description", "body"):
-            assert parsed.get(key), f"{form_path.name} missing required key {key!r}"
+    for tpl_path in (bug_md, feat_md):
+        content = tpl_path.read_text(encoding="utf-8")
+        match = re.match(r"^---\s*\n(.*?)\n---\s*\n", content, flags=re.DOTALL)
+        assert match is not None, f"{tpl_path.name} must start with YAML frontmatter"
+        parsed = yaml.safe_load(match.group(1))
+        assert isinstance(parsed, dict), f"Frontmatter must parse to YAML mapping: {tpl_path}"
+        for key in ("name", "about"):
+            assert parsed.get(key), f"{tpl_path.name} missing required frontmatter key {key!r}"
 
     cfg_parsed = yaml.safe_load(cfg_yml.read_text(encoding="utf-8"))
     assert isinstance(cfg_parsed, dict) and cfg_parsed, "config.yml must be a non-empty YAML mapping"
