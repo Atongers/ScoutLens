@@ -1,0 +1,64 @@
+"""FastAPI application factory and lifespan management for ScoutLens."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.routes import router as api_router
+from app.config import Settings, get_settings
+from app.ingestion.service import IngestionService
+from app.services.scout_service import ScoutService
+from app.storage.repository import CacheRepository
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure the ScoutLens FastAPI application."""
+    resolved_settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        cache = CacheRepository(resolved_settings.db_path)
+        cache.initialize()
+        ingestion = IngestionService(resolved_settings, cache)
+        scout_service = ScoutService(resolved_settings, cache, ingestion)
+        scout_service.warm_default_seasons()
+
+        app.state.settings = resolved_settings
+        app.state.cache = cache
+        app.state.ingestion = ingestion
+        app.state.scout_service = scout_service
+        try:
+            yield
+        finally:
+            if ingestion.live_client is not None:
+                ingestion.live_client.close()
+            cache.close()
+
+    app = FastAPI(
+        title="ScoutLens API",
+        version="0.1.0",
+        description="Football Player Intelligence Platform (v0.1 MVP, Phases 0-2).",
+        lifespan=lifespan,
+    )
+
+    cors_origins = list(resolved_settings.cors_origins)
+    if "http://localhost:3000" in cors_origins and "http://127.0.0.1:3000" not in cors_origins:
+        cors_origins.append("http://127.0.0.1:3000")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "OPTIONS"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(api_router)
+    return app
+
+
+app = create_app()
