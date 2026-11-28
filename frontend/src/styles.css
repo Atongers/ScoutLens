@@ -389,7 +389,8 @@ select {
   border-color: var(--border-strong);
 }
 
-.result-card--selected {
+.result-card--selected,
+.result-card--selected:hover {
   background: var(--accent-soft);
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 1px var(--accent-primary);
@@ -630,6 +631,11 @@ select {
   border-color: var(--accent-primary);
 }
 
+.stint-pill--active:hover:not(:disabled) {
+  background: var(--accent-primary-hover);
+  color: #ffffff;
+}
+
 .stint-pill__season {
   font-weight: 700;
 }
@@ -775,6 +781,11 @@ select {
   background: var(--text-primary);
   color: #ffffff;
   border-color: var(--text-primary);
+}
+
+.category-pill--active:hover {
+  background: #1e293b;
+  color: #ffffff;
 }
 
 .table-scroll {
