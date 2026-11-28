@@ -2,6 +2,7 @@ import type { PositionGroup, ReliabilityMetadata } from "../types/scoutlens";
 import {
   describeValidationWarning,
   formatCompleteness,
+  formatFieldName,
   formatInteger,
   formatTimestampUtc,
   getSampleTierMeta,
@@ -22,13 +23,13 @@ export function ReliabilityPanel({
   return (
     <section
       className="panel reliability-panel"
-      aria-label="Data Reliability & Provenance"
+      aria-label="Sample and Data Overview"
     >
       <div className="panel__header">
         <div>
-          <h3 className="panel__title">Data Reliability &amp; Sample Quality</h3>
+          <h3 className="panel__title">Sample &amp; Data Overview</h3>
           <p className="panel__caption">
-            Provenance, completeness coverage, and cohort checks
+            Minutes played, stat coverage, and peer comparison context
           </p>
         </div>
         <span className={`pill pill--${tierMeta.tone}`}>{tierMeta.label}</span>
@@ -43,7 +44,7 @@ export function ReliabilityPanel({
           }`}
           role="status"
         >
-          <strong>Sample Size Notice:</strong> {reliability.small_sample_warning}
+          <strong>Sample Size Note:</strong> {reliability.small_sample_warning}
         </div>
       )}
 
@@ -53,13 +54,6 @@ export function ReliabilityPanel({
           <dd>
             <span className="pill pill--info">
               {getSourceLabel(reliability.source)}
-            </span>{" "}
-            <span
-              className={`pill ${
-                reliability.is_cached ? "pill--success" : "pill--neutral"
-              }`}
-            >
-              {reliability.is_cached ? "Cached" : "Fresh"}
             </span>
           </dd>
         </div>
@@ -72,22 +66,22 @@ export function ReliabilityPanel({
         </div>
 
         <div className="reliability-stat">
-          <dt>Completeness Ratio</dt>
+          <dt>Stat Coverage</dt>
           <dd className="tabular-nums">
             {formatCompleteness(reliability.completeness_ratio)}
           </dd>
         </div>
 
         <div className="reliability-stat">
-          <dt>Peer Cohort Size</dt>
+          <dt>Compared Against</dt>
           <dd className="tabular-nums">
-            {reliability.peer_group_size} active {positionGroup}
+            {reliability.peer_group_size} {positionGroup}
             {reliability.peer_group_size === 1 ? "" : "s"}
           </dd>
         </div>
 
         <div className="reliability-stat reliability-stat--wide">
-          <dt>Fetched At (UTC)</dt>
+          <dt>Last Updated</dt>
           <dd className="tabular-nums" title={reliability.fetched_at}>
             {formatTimestampUtc(reliability.fetched_at)}
           </dd>
@@ -97,12 +91,11 @@ export function ReliabilityPanel({
       {reliability.validation_warnings.length > 0 && (
         <div className="reliability-warnings">
           <h4 className="reliability-subhead">
-            Validation Warnings ({reliability.validation_warnings.length})
+            Data Notes ({reliability.validation_warnings.length})
           </h4>
           <ul className="warning-list">
             {reliability.validation_warnings.map((code) => (
               <li key={code} className="warning-list__item">
-                <code className="warning-code">{code}</code>
                 <span>{describeValidationWarning(code)}</span>
               </li>
             ))}
@@ -112,17 +105,17 @@ export function ReliabilityPanel({
 
       <details className="missing-fields-details">
         <summary className="missing-fields-summary">
-          Missing Fields ({reliability.missing_fields.length})
+          Unavailable Stats ({reliability.missing_fields.length})
         </summary>
         {reliability.missing_fields.length === 0 ? (
           <p className="missing-fields-empty">
-            All tracked provider fields are reported (observed zeros preserved as 0).
+            All tracked stats are available for this season.
           </p>
         ) : (
           <ul className="missing-fields-chips">
             {reliability.missing_fields.map((field) => (
               <li key={field} className="chip">
-                <code>{field}</code>
+                {formatFieldName(field)}
               </li>
             ))}
           </ul>

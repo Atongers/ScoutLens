@@ -8,7 +8,6 @@ import {
   formatSeasonLabel,
   getInitials,
   getSampleTierMeta,
-  getSourceLabel,
 } from "../utils/format";
 
 interface SearchResultsListProps {
@@ -35,21 +34,11 @@ export function SearchResultsList({
       aria-busy={loading}
     >
       <div className="panel__header">
-        <h2 className="panel__title">Matching Stints</h2>
+        <h2 className="panel__title">Players</h2>
         {response && (
           <div className="search-results__meta">
             <span className="pill pill--neutral tabular-nums">
-              {response.total} {response.total === 1 ? "result" : "results"}
-            </span>
-            <span className="pill pill--info">
-              {getSourceLabel(response.source)}
-            </span>
-            <span
-              className={`pill ${
-                response.is_cached ? "pill--success" : "pill--neutral"
-              }`}
-            >
-              {response.is_cached ? "Cached" : "Fresh"}
+              {response.total} {response.total === 1 ? "player" : "players"}
             </span>
           </div>
         )}
@@ -117,9 +106,6 @@ export function SearchResultsList({
                     </span>
                     <span className={`pill pill--${tierMeta.tone}`}>
                       {tierMeta.label}
-                    </span>
-                    <span className="pill pill--subtle">
-                      {getSourceLabel(item.source)}
                     </span>
                   </div>
                 </button>

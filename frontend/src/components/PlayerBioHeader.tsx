@@ -106,7 +106,7 @@ export function PlayerBioHeader({
 
       <div className="stint-switcher">
         <div className="stint-switcher__label">
-          Season &amp; Club Stints ({profile.available_seasons.length})
+          Seasons &amp; Clubs ({profile.available_seasons.length})
         </div>
         <div
           className="stint-switcher__list"

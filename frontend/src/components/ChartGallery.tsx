@@ -63,26 +63,25 @@ function ChartCard({
           <h4 className="chart-card__title">{chart.title}</h4>
           <p className="chart-card__desc">{chart.description}</p>
         </div>
-        <span className="pill pill--neutral">{chart.chart_type}</span>
       </div>
 
       <div className="chart-card__stage">
         {status === "loading" && (
           <div className="chart-card__overlay" aria-live="polite">
             <span className="spinner" aria-hidden="true" />
-            <span>Rendering {chart.chart_type} chart…</span>
+            <span>Loading chart…</span>
           </div>
         )}
 
         {status === "error" ? (
           <div className="chart-card__error" role="alert">
-            <p>Unable to load {chart.title} PNG.</p>
+            <p>Unable to load chart.</p>
             <button
               type="button"
               className="btn btn--secondary"
               onClick={handleRetry}
             >
-              Retry Chart
+              Retry
             </button>
           </div>
         ) : (
@@ -147,10 +146,10 @@ export function ChartGallery({
       <div className="panel__header">
         <div>
           <h3 className="panel__title">
-            mplsoccer Visualizations ({charts.length})
+            Scouting Charts ({charts.length})
           </h3>
           <p className="panel__caption">
-            Server-rendered PNG scouting charts (pizza, radar, trend, bars)
+            Visual performance breakdown against La Liga peers
           </p>
         </div>
 
@@ -180,17 +179,15 @@ export function ChartGallery({
 
       {sampleTier === "zero_minutes" && (
         <div className="alert alert--info" role="status">
-          <strong>0-Minute Fallback State:</strong> This stint has 0 recorded minutes,
-          so charts render a clean fallback PNG notice instead of per-90/percentile
-          distributions.
+          <strong>No Minutes Recorded:</strong> Per-90 and percentile charts are
+          unavailable for 0-minute appearances.
         </div>
       )}
 
       {sampleTier !== "zero_minutes" && distinctSeasonCount <= 1 && (
         <div className="alert alert--info" role="status">
-          <strong>Single-Season Context:</strong> Only 1 season is cached for this
-          player; the <code>trend</code> chart uses a single-season comparison
-          fallback.
+          <strong>Single-Season View:</strong> Only 1 season is available for this
+          player, so the trend chart shows a current-season snapshot.
         </div>
       )}
 

@@ -59,10 +59,9 @@ export function StatsBreakdownTable({
     >
       <div className="panel__header">
         <div>
-          <h3 className="panel__title">Performance Metrics Breakdown</h3>
+          <h3 className="panel__title">Performance Metrics</h3>
           <p className="panel__caption">
-            Observed zeros render as <code>0</code> / <code>0.00</code>; missing or
-            unavailable values render as <code>—</code>.
+            — indicates stats not reported for this season.
           </p>
         </div>
         {isZeroMinuteStint && (
@@ -99,7 +98,7 @@ export function StatsBreakdownTable({
               <th scope="col">Metric</th>
               <th scope="col">Category</th>
               <th scope="col" className="num-col">
-                Raw Value
+                Total
               </th>
               <th scope="col" className="num-col">
                 Per 90
@@ -129,17 +128,17 @@ export function StatsBreakdownTable({
                         {isRateMetric && (
                           <span
                             className="metric-tag"
-                            title="Rate metric compared directly across peers; per-90 is intentionally omitted."
+                            title="Compared directly across peers."
                           >
-                            Rate ({metric.unit}) · no /90
+                            {metric.unit === "%" ? "Percentage" : "Rating"}
                           </span>
                         )}
                         {metric.lower_is_better && (
                           <span
                             className="metric-tag metric-tag--inverted"
-                            title="Lower raw values are better; percentile is inverted so higher percentile = better."
+                            title="Lower totals are better; higher percentile means better discipline."
                           >
-                            Lower raw is better
+                            Lower is better
                           </span>
                         )}
                       </div>

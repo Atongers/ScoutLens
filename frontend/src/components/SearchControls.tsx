@@ -72,7 +72,7 @@ export function SearchControls({
     <section className="panel search-controls" aria-label="Search and Filters">
       <div className="panel__header">
         <h2 className="panel__title">Player Discovery</h2>
-        <span className="panel__caption">Filter cohort &amp; search stints</span>
+        <span className="panel__caption">Search La Liga players</span>
       </div>
 
       <form className="search-form" onSubmit={handleSubmit}>
@@ -117,7 +117,7 @@ export function SearchControls({
                 const roleTag = season.is_current ? "Current" : "Previous";
                 return (
                   <option key={season.year} value={String(season.year)}>
-                    {season.label} ({roleTag} · {season.cached_players} cached)
+                    {season.label} ({roleTag})
                   </option>
                 );
               })}
@@ -126,7 +126,7 @@ export function SearchControls({
 
           <div className="field">
             <label className="field__label" htmlFor={positionSelectId}>
-              Position Group
+              Position
             </label>
             <select
               id={positionSelectId}
@@ -176,8 +176,7 @@ export function SearchControls({
           </div>
           {apiMode === "live" && (
             <p className="field__hint">
-              Live mode tip: uncached API-Football searches require at least 4 characters;
-              shorter queries use cached season data.
+              Tip: enter at least 4 characters to search for new players.
             </p>
           )}
         </div>
