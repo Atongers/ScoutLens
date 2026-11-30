@@ -2,13 +2,15 @@
 
 Thank you for your interest in contributing to **ScoutLens**! Please review our project scope, clean-room analytics rules, and verification requirements before opening an issue or pull request.
 
+By participating in this project, you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ---
 
 ## 1. Scope & Issue First
 
 - **v0.1 MVP Scope (Phases 0–2)**: Contributions should currently target single-player search, La Liga (`league_id=140`) `2025` & `2026` seasons, ingestion/SQLite caching, validation & reliability metadata, pure per-90 & peer-group percentile analytics, `mplsoccer` visualizations (`pizza`, `radar`, `trend`, `bars`), FastAPI endpoints, and the React/TypeScript frontend.
 - **Deferred Features (Post-Phase 2)**: Hidden Gem Score, ML similarity/clustering, AI narrative assistant, market value prediction, live match center, fantasy/betting tools, and CV/tracking are deferred.
-- **Open an Issue First**: Use the templates in `.github/ISSUE_TEMPLATE/` (`bug_report.yml` or `feature_request.yml`) to discuss new features or major changes before writing code.
+- **Open an Issue First**: Use the templates in `.github/ISSUE_TEMPLATE/` (`bug_report.md` or `feature_request.md`) to discuss new features or major changes before writing code.
 
 ---
 
