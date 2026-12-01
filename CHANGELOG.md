@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Released]
 
+## [0.1.1] - 2026-12-01
+
+### Added
+- **`docs/METHODOLOGY.md`**: Documented per-90 formulas, strict `0` vs `None` rules, sample-size tiers, peer-group mid-rank percentile math, role metric catalogs, validation invariants, and known limitations.
+- **`docs/data-source.md`**: Documented API-Football v3 integration, data modes (`fixture` / `auto` / `live`), offline fixtures, unique record grain, provider quirk normalizations, and the full `NormalizedPlayerSeason` data dictionary.
+- **`docs/architecture.md`**: Documented end-to-end data flow (with Mermaid diagram), backend/frontend module boundaries, SQLite schema and indexes, and headless `mplsoccer` rendering safeguards.
+
+### Changed
+- Linked `docs/METHODOLOGY.md`, `docs/data-source.md`, and `docs/architecture.md` from `README.md`.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
@@ -26,5 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved active button, category pill, and selected player card text contrast on hover.
 - Ensured chart cards reset loading/error states when switching between players at the same club and season.
 
-[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Atongers/ScoutLens/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Atongers/ScoutLens/releases/tag/v0.1.0
