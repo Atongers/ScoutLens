@@ -102,6 +102,11 @@ SCOUTLENS_DATA_MODE=auto
 
 ## Technical Details
 
+For deeper technical documentation, see:
+- [Analytical Methodology](docs/METHODOLOGY.md) — Per-90 formulas, mid-rank percentiles, sample tiers, and limitations
+- [Data Sources & Dictionary](docs/data-source.md) — API-Football v3 integration, offline fixtures, normalization quirks, and field definitions
+- [System Architecture](docs/architecture.md) — Data flow diagram, module boundaries, SQLite schema, and headless `mplsoccer` rendering
+
 <details>
 <summary><strong>Architecture & Tech Stack</strong></summary>
 

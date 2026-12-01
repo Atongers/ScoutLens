@@ -1,0 +1,120 @@
+# ScoutLens Data Sources & Data Dictionary
+
+This document covers ScoutLens's data providers, data modes, record grain, API-Football normalization quirks, and full field dictionary (`backend/app/ingestion/`, `backend/app/schemas/player.py`, and `backend/app/validation/normalizer.py`).
+
+---
+
+## 1. Data Modes
+
+Configured via `SCOUTLENS_DATA_MODE` in `.env` (see [`.env.example`](../.env.example)):
+
+| Mode | Provider Behavior | Network Calls | Typical Use |
+| :--- | :--- | :---: | :--- |
+| `fixture` | Reads curated JSON fixtures in `backend/fixtures/` and caches normalized rows in SQLite | Never | Automated `pytest`, CI, offline demos |
+| `auto` *(default)* | Serves cached SQLite records first; queries API-Football v3 when `API_KEY` is set, falling back to fixtures on missing key or Free-plan/auth/rate-limit errors | Cache miss only | Local development & interactive usage |
+| `live` | Queries API-Football v3 directly (still reading/writing SQLite cache); surfaces provider errors without silent fixture fallback | Cache miss only | Live quota-monitored ingestion |
+
+---
+
+## 2. Primary Provider: API-Football v3
+
+- **Base URL**: `https://v3.football.api-sports.io`
+- **Authentication**: Sent exclusively via the `x-apisports-key` request header, loaded from `API_KEY` (with optional `API_FOOTBALL_KEY` fallback). Secrets are redacted from error messages and never logged or committed.
+- **Endpoints Used**:
+  - `GET /leagues?id=140` — Competition metadata and available seasons (La Liga).
+  - `GET /players/seasons` — Supported season years.
+  - `GET /players?league=140&season=<year>&page=<n>` — Paginated player season statistics (`search` parameter supported when `len(search) >= 4`).
+- **Provider Constraints & Error Handling** (`backend/app/ingestion/api_football.py`):
+  - **HTTP 200 Error Payloads**: API-Football often returns HTTP `200` with a non-empty `errors` field (either a `dict` or a `list`). ScoutLens inspects both shapes and maps them to typed exceptions (`ProviderAuthError`, `ProviderPlanError`, `ProviderRateLimitError`, `ProviderQueryError`).
+  - **Search Minimum Length**: Live `/players` search queries require at least 4 characters (`search >= 4`). Shorter queries (`< 4` chars) are served from cached full-season records.
+  - **Pagination Guard**: Merges pages using `paging.current` / `paging.total` up to `max_pages` and stops cleanly on stagnant pagination, marking truncated results explicitly.
+  - **Free-Tier Season Limits**: Free API-Football plans enforce daily request quotas and restrict access to certain seasons. Switch to `SCOUTLENS_DATA_MODE=fixture` whenever offline or constrained by plan limits.
+
+---
+
+## 3. Offline Fixtures (`backend/fixtures/`)
+
+Curated JSON fixtures matching the API-Football v3 envelope schema allow zero-quota offline runs and deterministic testing:
+
+| File | Contents |
+| :--- | :--- |
+| `leagues_140.json` | La Liga (`league_id=140`) metadata for seasons `2025` (`2025/26`) and `2026` (`2026/27`) |
+| `players_seasons.json` | Available season list |
+| `players_140_2025.json` | Curated La Liga `2025/26` player statistics across core positions |
+| `players_140_2026.json` | Curated La Liga `2026/27` player statistics including edge cases (mid-season transfers, `0`-minute records, small samples, and sparse `None` fields) |
+
+---
+
+## 4. Unique Grain & Deduplication
+
+Every normalized record is uniquely identified at the **`(player_id, team_id, league_id, season)`** grain:
+
+- **Mid-Season Transfers**: If a player represents two clubs in La Liga during the same season, both stints are preserved as separate rows rather than overwritten or merged.
+- **Deterministic Deduplication**: When duplicate rows share the exact same `(player_id, team_id, league_id, season)` key in an ingestion batch, `deduplicate_player_seasons()` retains the highest-ranked candidate by:
+  ```text
+  (completeness_ratio, minutes if minutes is not None else -1, fetched_at, index)
+  ```
+  and appends `duplicate_grain:(player_id,team_id,league_id,season)` to `validation_warnings`.
+
+---
+
+## 5. API-Football Normalization Quirks
+
+Handled in `backend/app/validation/normalizer.py`:
+
+| Raw API-Football Field / Format | Normalized Field / Behavior |
+| :--- | :--- |
+| `games.appearences` *(provider typo)* | Mapped to `appearances` (falls back to `games.appearances` if present; preserves explicit `0`) |
+| `penalty.commited` *(provider typo)* | Mapped to `penalty_committed` (falls back to `penalty.committed` if present) |
+| `games.rating` (`"7.42"`, `"N/A"`, `""`) | Parsed to `float` or `None` (`"N/A"`, `"NA"`, `"null"`, `"-"` become `None`) |
+| `passes.accuracy` (`84`, `"84"`, `"84%"`) | Parsed to `float` percentage (`84.0`) or `None` |
+| `player.height` (`"178 cm"`) / `player.weight` (`"72 kg"`) | Parsed via regex to positive integer `height_cm` / `weight_kg` (non-positive values rejected with warning) |
+| `games.position` (`"Forward"`, `"FW"`, `"Midfield"`, `"DF"`, `"GK"`, etc.) | Canonicalized to `PositionGroup`: `Attacker`, `Midfielder`, `Defender`, `Goalkeeper`, or `Unknown` |
+
+---
+
+## 6. Data Dictionary (`NormalizedPlayerSeason`)
+
+### Identity & Context Fields
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `player_id`, `team_id`, `league_id`, `season` | `int` | Composite primary grain (`season` = starting year, e.g. `2026` for `2026/27`) |
+| `player_name`, `firstname`, `lastname` | `str` / `str \| None` | Display name and legal name parts |
+| `age`, `height_cm`, `weight_kg` | `int \| None` | Biographical measurements (`cm`, `kg`) |
+| `birth_date`, `birth_place`, `birth_country`, `nationality` | `str \| None` | Birth and nationality metadata |
+| `injured`, `captain` | `bool \| None` | Injury flag and team captain flag |
+| `photo`, `team_logo`, `league_logo` | `str \| None` | Media URLs |
+| `team_name`, `league_name`, `league_country` | `str` / `str \| None` | Club and competition labels |
+| `position_raw`, `position_group` | `str \| None`, `PositionGroup` | Raw provider position and canonical cohort group |
+| `jersey_number` | `int \| None` | Squad shirt number |
+
+### 34 Tracked Performance Fields (`TRACKED_STAT_FIELDS`)
+All 34 fields preserve `0` vs `None` strictly and contribute to `completeness_ratio`:
+
+| Category | Fields | Unit / Type |
+| :--- | :--- | :--- |
+| **Games** | `appearances`, `lineups`, `minutes`, `rating` | count (`int`), minutes (`int`), `0–10` (`float`) |
+| **Substitutes** | `sub_in`, `sub_out`, `sub_bench` | count (`int`) |
+| **Attacking & Goals** | `shots_total`, `shots_on`, `goals_total`, `goals_conceded`, `assists`, `saves` | count (`int`) |
+| **Passing** | `passes_total`, `passes_key`, `passes_accuracy` | count (`int`), percentage `0–100` (`float`) |
+| **Defending & Duels** | `tackles_total`, `tackles_blocks`, `tackles_interceptions`, `duels_total`, `duels_won` | count (`int`) |
+| **Dribbling** | `dribbles_attempts`, `dribbles_success`, `dribbles_past` | count (`int`) |
+| **Discipline** | `fouls_drawn`, `fouls_committed`, `cards_yellow`, `cards_yellowred`, `cards_red` | count (`int`) |
+| **Penalties** | `penalty_won`, `penalty_committed`, `penalty_scored`, `penalty_missed`, `penalty_saved` | count (`int`) |
+
+### Provenance & Reliability Fields
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `source` | `"api-football" \| "local-fixture" \| "sqlite-cache"` | Data origin for the response |
+| `fetched_at` | `str` (ISO-8601 UTC) | Timestamp when the raw snapshot was ingested |
+| `completeness_ratio` | `float` (`0.0–1.0`) | Fraction of the 34 tracked fields that are non-`None` |
+| `missing_fields` | `list[str]` | Names of tracked fields currently `None` |
+| `validation_warnings` | `list[str]` | Consistency, range, unknown-position, or deduplication warning codes |
+| `sample_tier` | `SampleTier` | `zero_minutes`, `very_small_sample`, `small_sample`, or `sufficient` |
+
+---
+
+## 7. Licensing, Attribution & Privacy Hygiene
+
+- Users running in `live` or `auto` mode with an API-Football key must comply with API-Football's Terms of Service, rate limits, and redistribution rules.
+- Cached SQLite databases (`*.db`, `backend/data/`) and `.env` files are excluded from Git via `.gitignore` and must never be committed or redistributed.
