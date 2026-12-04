@@ -5,26 +5,29 @@ All notable changes to **ScoutLens** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Released]
+## [Unreleased]
 
 ## [0.2.0] - 2026-12-04
 
 ### Added
-- **Hidden Gem Score v0.1 Engine (`v0.1-no-market`)**: Clean-room, rule-based composite scouting score combining role-weighted Performance, Efficiency, and Development components without guessed market values (`backend/app/analytics/hidden_gem.py`).
-- **Sensitivity & Sample-Size Guardrails**: Automatic `0`-minute unavailability, missing-component weight re-normalization, confidence tiers (`high`, `medium`, `low`, `unavailable`), small-sample warnings, and `±5%` weight perturbation sensitivity analysis.
-- **FastAPI Hidden Gem Endpoints**: Embedded `hidden_gem` assessment inside `GET /api/players/{player_id}` and added `GET /api/players/{player_id}/hidden-gem` with full sensitivity breakdown.
-- **Hidden Gem Assessment UI Panel**: Added `HiddenGemPanel` to the React dashboard displaying overall signal, confidence badge, component weights and scores, key signals, and transparent disclaimers.
-- **Offline Tests & Methodology Docs**: Added unit, API, and E2E tests for Hidden Gem Score v0.1 (`backend/tests/test_hidden_gem.py`, `tests/e2e/test_v020_hidden_gem.py`) and documented the methodology in `docs/METHODOLOGY.md`.
+- **Hidden Gem Score v0.1 (`v0.1-no-market`)**: Transparent, rule-based scouting score combining role-weighted Performance, Efficiency, and Development components without guessed market values ([#16](https://github.com/Atongers/ScoutLens/issues/16), [#22](https://github.com/Atongers/ScoutLens/pull/22)).
+- **Sensitivity & Sample-Size Guardrails**: Explicit `0`-minute unavailability, proportional weight re-normalization for missing components, confidence tiers (`high`, `medium`, `low`, `unavailable`), small-sample volatility notes, and `±5%` weight sensitivity analysis ([#17](https://github.com/Atongers/ScoutLens/issues/17)).
+- **Hidden Gem API Contracts**: Embedded `hidden_gem` assessment inside `GET /api/players/{player_id}` and added `GET /api/players/{player_id}/hidden-gem` with sensitivity scenarios ([#18](https://github.com/Atongers/ScoutLens/issues/18)).
+- **Hidden Gem Assessment Panel**: Added an interactive scouting card to the player profile UI showing overall score, signal tier, confidence level, component bars, key signals, and non-valuation disclaimers ([#19](https://github.com/Atongers/ScoutLens/issues/19)).
+- **Tests & Methodology Docs**: Added offline unit, API, and E2E test coverage for Hidden Gem Score v0.1 and documented the scoring formulas in `docs/METHODOLOGY.md` ([#20](https://github.com/Atongers/ScoutLens/issues/20)).
+
+### Fixed
+- Updated repository governance E2E assertions to validate simplified Markdown issue templates.
 
 ## [0.1.1] - 2026-12-01
 
 ### Added
-- **`docs/METHODOLOGY.md`**: Documented per-90 formulas, strict `0` vs `None` rules, sample-size tiers, peer-group mid-rank percentile math, role metric catalogs, validation invariants, and known limitations.
-- **`docs/data-source.md`**: Documented API-Football v3 integration, data modes (`fixture` / `auto` / `live`), offline fixtures, unique record grain, provider quirk normalizations, and the full `NormalizedPlayerSeason` data dictionary.
-- **`docs/architecture.md`**: Documented end-to-end data flow (with Mermaid diagram), backend/frontend module boundaries, SQLite schema and indexes, and headless `mplsoccer` rendering safeguards.
+- **Core Technical Documentation**: Added `docs/METHODOLOGY.md`, `docs/data-source.md`, and `docs/architecture.md` covering statistical formulas, API-Football normalization, data dictionary, and system architecture ([#13](https://github.com/Atongers/ScoutLens/issues/13), [#14](https://github.com/Atongers/ScoutLens/issues/14), [#15](https://github.com/Atongers/ScoutLens/issues/15), [#21](https://github.com/Atongers/ScoutLens/pull/21)).
+- **Code of Conduct**: Added `CODE_OF_CONDUCT.md` based on Contributor Covenant v2.1.
 
 ### Changed
-- Linked `docs/METHODOLOGY.md`, `docs/data-source.md`, and `docs/architecture.md` from `README.md`.
+- Simplified GitHub issue templates to Markdown and made the Pull Request template version-agnostic.
+- Linked core documentation and `CODE_OF_CONDUCT.md` from `README.md` and `CONTRIBUTING.md`.
 
 ## [0.1.0] - 2026-11-29
 
