@@ -6,6 +6,12 @@ import logging
 import threading
 from typing import Any
 
+from app.analytics.hidden_gem import (
+    HiddenGemResult,
+    compute_performance_component_score,
+    evaluate_hidden_gem,
+    run_sensitivity_analysis,
+)
 from app.analytics.percentiles import PlayerAnalyticsResult, analyze_player_against_cohort
 from app.config import Settings
 from app.ingestion.base import ProviderResponse
@@ -23,6 +29,11 @@ from app.schemas.api import (
     ChartType,
     CompetitionInfo,
     HealthResponse,
+    HiddenGemAssessment,
+    HiddenGemComponent,
+    HiddenGemDetailResponse,
+    HiddenGemSensitivity,
+    HiddenGemSensitivityScenario,
     PlayerBio,
     PlayerProfileResponse,
     PlayerSearchItem,
@@ -378,6 +389,7 @@ class ScoutService:
     ) -> tuple[
         NormalizedPlayerSeason,
         list[NormalizedPlayerSeason],
+        list[NormalizedPlayerSeason],
         PlayerAnalyticsResult,
         bool,
         DataSourceLiteral,
@@ -445,7 +457,7 @@ class ScoutService:
         effective_source: DataSourceLiteral = (
             "sqlite-cache" if is_cached else selected_source
         )
-        return selected, all_records, analytics, is_cached, effective_source
+        return selected, all_records, cohort, analytics, is_cached, effective_source
 
     def _build_reliability(
         self,
@@ -468,6 +480,71 @@ class ScoutService:
             small_threshold=self.settings.small_sample_minutes,
         )
 
+    def _compute_hidden_gem_for_context(
+        self,
+        *,
+        selected: NormalizedPlayerSeason,
+        all_records: list[NormalizedPlayerSeason],
+        cohort: list[NormalizedPlayerSeason],
+        analytics: PlayerAnalyticsResult,
+        reliability: Any,
+    ) -> tuple[HiddenGemResult, HiddenGemAssessment]:
+        """Compute Hidden Gem assessment, incorporating prior active season trend if available."""
+        prior_candidates = [
+            rec
+            for rec in all_records
+            if rec.season < selected.season and rec.minutes is not None and rec.minutes > 0
+        ]
+        prior_perf_score: float | None = None
+        if prior_candidates:
+            # Prefer immediately preceding season, then highest minutes.
+            prior_rec = max(
+                prior_candidates,
+                key=lambda r: (r.season, r.minutes or 0),
+            )
+            prior_cohort = self.cache.get_peer_group(
+                league_id=prior_rec.league_id,
+                season=prior_rec.season,
+                position_group=prior_rec.position_group,
+            )
+            prior_analytics = analyze_player_against_cohort(prior_rec, prior_cohort)
+            prior_perf_score, _, _ = compute_performance_component_score(prior_analytics)
+
+        result = evaluate_hidden_gem(
+            selected,
+            analytics,
+            cohort,
+            reliability,
+            prior_performance_score=prior_perf_score,
+        )
+        assessment = HiddenGemAssessment(
+            version=result.version,
+            score=result.score,
+            signal_tier=result.signal_tier,
+            signal_label=result.signal_label,
+            confidence=result.confidence,
+            market_value_included=result.market_value_included,
+            position_group=result.position_group,
+            data_coverage=result.data_coverage,
+            sample_tier=result.sample_tier,  # type: ignore[arg-type]
+            components=[
+                HiddenGemComponent(
+                    key=c.key,
+                    label=c.label,
+                    score=c.score,
+                    base_weight=c.base_weight,
+                    effective_weight=c.effective_weight,
+                    available=c.available,
+                    summary=c.summary,
+                )
+                for c in result.components
+            ],
+            highlights=list(result.highlights),
+            warnings=list(result.warnings),
+            disclaimer=result.disclaimer,
+        )
+        return result, assessment
+
     def get_player_profile(
         self,
         *,
@@ -476,9 +553,9 @@ class ScoutService:
         season: int | None = None,
         team_id: int | None = None,
     ) -> PlayerProfileResponse:
-        """Assemble full single-player profile with metrics, reliability, and chart URLs."""
+        """Assemble full single-player profile with metrics, reliability, Hidden Gem, and chart URLs."""
         target_league = league_id or self.settings.default_league_id
-        selected, all_records, analytics, is_cached, effective_source = (
+        selected, all_records, cohort, analytics, is_cached, effective_source = (
             self._resolve_player_context(
                 player_id=player_id,
                 league_id=target_league,
@@ -492,6 +569,13 @@ class ScoutService:
             peer_group_size=analytics.peer_group_size,
             is_cached=is_cached,
             effective_source=effective_source,
+        )
+        _, hidden_gem = self._compute_hidden_gem_for_context(
+            selected=selected,
+            all_records=all_records,
+            cohort=cohort,
+            analytics=analytics,
+            reliability=reliability,
         )
 
         available_seasons = [
@@ -542,8 +626,73 @@ class ScoutService:
             available_seasons=available_seasons,
             position_group=selected.position_group,
             reliability=reliability,
+            hidden_gem=hidden_gem,
             metrics=analytics.to_breakdowns(),
             available_charts=available_charts,
+        )
+
+    def get_player_hidden_gem(
+        self,
+        *,
+        player_id: int,
+        league_id: int | None = None,
+        season: int | None = None,
+        team_id: int | None = None,
+        perturbation_delta: float = 0.05,
+    ) -> HiddenGemDetailResponse:
+        """Compute Hidden Gem Score v0.1 assessment plus +/- delta weight sensitivity analysis."""
+        target_league = league_id or self.settings.default_league_id
+        selected, all_records, cohort, analytics, is_cached, effective_source = (
+            self._resolve_player_context(
+                player_id=player_id,
+                league_id=target_league,
+                season=season,
+                team_id=team_id,
+            )
+        )
+        reliability = self._build_reliability(
+            selected,
+            peer_group_size=analytics.peer_group_size,
+            is_cached=is_cached,
+            effective_source=effective_source,
+        )
+        result, assessment = self._compute_hidden_gem_for_context(
+            selected=selected,
+            all_records=all_records,
+            cohort=cohort,
+            analytics=analytics,
+            reliability=reliability,
+        )
+        sens_result = run_sensitivity_analysis(result, delta=perturbation_delta)
+        sensitivity = HiddenGemSensitivity(
+            perturbation_delta=sens_result.perturbation_delta,
+            baseline_score=sens_result.baseline_score,
+            min_score=sens_result.min_score,
+            max_score=sens_result.max_score,
+            max_abs_delta=sens_result.max_abs_delta,
+            tier_stable=sens_result.tier_stable,
+            scenarios=[
+                HiddenGemSensitivityScenario(
+                    name=s.name,
+                    weights=s.weights,
+                    score=s.score,
+                    delta_from_baseline=s.delta_from_baseline,
+                    signal_tier=s.signal_tier,
+                )
+                for s in sens_result.scenarios
+            ],
+        )
+        return HiddenGemDetailResponse(
+            player_id=selected.player_id,
+            player_name=selected.player_name,
+            selected_season=selected.season,
+            selected_team_id=selected.team_id,
+            selected_team_name=selected.team_name,
+            league_id=selected.league_id,
+            league_name=selected.league_name,
+            reliability=reliability,
+            assessment=assessment,
+            sensitivity=sensitivity,
         )
 
     def get_player_chart(
@@ -559,7 +708,7 @@ class ScoutService:
         from app.viz.charts import render_player_chart
 
         target_league = league_id or self.settings.default_league_id
-        selected, all_records, analytics, is_cached, effective_source = (
+        selected, all_records, _, analytics, is_cached, effective_source = (
             self._resolve_player_context(
                 player_id=player_id,
                 league_id=target_league,

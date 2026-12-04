@@ -232,3 +232,49 @@ def test_chart_endpoints_return_png_bytes(tmp_path: Path) -> None:
         )
         assert single_trend.status_code == 200
         assert single_trend.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_hidden_gem_profile_and_sensitivity_endpoint(tmp_path: Path) -> None:
+    app = create_app(_fixture_settings(tmp_path))
+    with TestClient(app) as client:
+        pedri = client.get(
+            "/api/players/133609",
+            params={"league_id": 140, "season": 2026},
+        )
+        assert pedri.status_code == 200
+        pedri_json = pedri.json()
+        hg = pedri_json["hidden_gem"]
+        assert hg["version"] == "v0.1-no-market"
+        assert hg["market_value_included"] is False
+        assert 0.0 <= hg["score"] <= 100.0
+        assert len(hg["components"]) == 3
+        assert sum(c["effective_weight"] for c in hg["components"]) == pytest.approx(1.0, abs=1e-4)
+
+        detail = client.get(
+            "/api/players/133609/hidden-gem",
+            params={"league_id": 140, "season": 2026, "delta": 0.05},
+        )
+        assert detail.status_code == 200
+        detail_json = detail.json()
+        assert detail_json["assessment"]["score"] == hg["score"]
+        sens = detail_json["sensitivity"]
+        assert sens["baseline_score"] == hg["score"]
+        assert sens["min_score"] <= sens["baseline_score"] <= sens["max_score"]
+        assert len(sens["scenarios"]) == 6
+
+        # 0-minute player (Gavi 296667) yields unavailable score without errors
+        gavi_hg = client.get(
+            "/api/players/296667/hidden-gem",
+            params={"league_id": 140, "season": 2026},
+        )
+        assert gavi_hg.status_code == 200
+        gavi_json = gavi_hg.json()
+        assert gavi_json["assessment"]["score"] is None
+        assert gavi_json["assessment"]["signal_tier"] == "unavailable"
+        assert gavi_json["sensitivity"]["scenarios"] == []
+
+        assert client.get("/api/players/999999999/hidden-gem").status_code == 404
+        assert (
+            client.get("/api/players/133609/hidden-gem", params={"delta": 0.50}).status_code
+            == 422
+        )

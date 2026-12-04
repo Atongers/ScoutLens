@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Released]
 
+## [0.2.0] - 2026-12-04
+
+### Added
+- **Hidden Gem Score v0.1 Engine (`v0.1-no-market`)**: Clean-room, rule-based composite scouting score combining role-weighted Performance, Efficiency, and Development components without guessed market values (`backend/app/analytics/hidden_gem.py`).
+- **Sensitivity & Sample-Size Guardrails**: Automatic `0`-minute unavailability, missing-component weight re-normalization, confidence tiers (`high`, `medium`, `low`, `unavailable`), small-sample warnings, and `±5%` weight perturbation sensitivity analysis.
+- **FastAPI Hidden Gem Endpoints**: Embedded `hidden_gem` assessment inside `GET /api/players/{player_id}` and added `GET /api/players/{player_id}/hidden-gem` with full sensitivity breakdown.
+- **Hidden Gem Assessment UI Panel**: Added `HiddenGemPanel` to the React dashboard displaying overall signal, confidence badge, component weights and scores, key signals, and transparent disclaimers.
+- **Offline Tests & Methodology Docs**: Added unit, API, and E2E tests for Hidden Gem Score v0.1 (`backend/tests/test_hidden_gem.py`, `tests/e2e/test_v020_hidden_gem.py`) and documented the methodology in `docs/METHODOLOGY.md`.
+
 ## [0.1.1] - 2026-12-01
 
 ### Added
@@ -36,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved active button, category pill, and selected player card text contrast on hover.
 - Ensured chart cards reset loading/error states when switching between players at the same club and season.
 
-[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Atongers/ScoutLens/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Atongers/ScoutLens/releases/tag/v0.1.0

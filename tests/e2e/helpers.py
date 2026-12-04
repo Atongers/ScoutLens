@@ -19,8 +19,6 @@ VALID_SOURCES = {"local-fixture", "sqlite-cache", "api-football"}
 VALID_SAMPLE_TIERS = {"zero_minutes", "very_small_sample", "small_sample", "sufficient"}
 VALID_CHART_TYPES = ("pizza", "radar", "trend", "bars")
 POST_PHASE2_FORBIDDEN_TERMS = (
-    "hidden_gem_score",
-    "hiddengemscore",
     "similarity",
     "market_value_prediction",
     "live_match",

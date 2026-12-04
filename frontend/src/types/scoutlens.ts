@@ -30,6 +30,14 @@ export type SampleTier =
 
 export type ChartType = "pizza" | "radar" | "trend" | "bars";
 
+export type HiddenGemSignalTier =
+  | "strong_signal"
+  | "watch_list"
+  | "neutral"
+  | "unavailable";
+
+export type HiddenGemConfidence = "high" | "medium" | "low" | "unavailable";
+
 export interface HealthResponse {
   status: "ok";
   mode: DataMode;
@@ -136,6 +144,63 @@ export interface ChartDescriptor {
   url: string;
 }
 
+export interface HiddenGemComponent {
+  key: "performance" | "efficiency" | "development";
+  label: string;
+  score: number | null;
+  base_weight: number;
+  effective_weight: number;
+  available: boolean;
+  summary: string;
+}
+
+export interface HiddenGemSensitivityScenario {
+  name: string;
+  weights: Record<string, number>;
+  score: number;
+  delta_from_baseline: number;
+  signal_tier: HiddenGemSignalTier;
+}
+
+export interface HiddenGemSensitivity {
+  perturbation_delta: number;
+  baseline_score: number | null;
+  min_score: number | null;
+  max_score: number | null;
+  max_abs_delta: number | null;
+  tier_stable: boolean;
+  scenarios: HiddenGemSensitivityScenario[];
+}
+
+export interface HiddenGemAssessment {
+  version: string;
+  score: number | null;
+  signal_tier: HiddenGemSignalTier;
+  signal_label: string;
+  confidence: HiddenGemConfidence;
+  market_value_included: boolean;
+  position_group: PositionGroup;
+  data_coverage: number;
+  sample_tier: SampleTier;
+  components: HiddenGemComponent[];
+  highlights: string[];
+  warnings: string[];
+  disclaimer: string;
+}
+
+export interface HiddenGemDetailResponse {
+  player_id: number;
+  player_name: string;
+  selected_season: number;
+  selected_team_id: number;
+  selected_team_name: string;
+  league_id: number;
+  league_name: string;
+  reliability: ReliabilityMetadata;
+  assessment: HiddenGemAssessment;
+  sensitivity: HiddenGemSensitivity;
+}
+
 export interface PlayerProfileResponse {
   player: PlayerBio;
   selected_season: number;
@@ -146,6 +211,7 @@ export interface PlayerProfileResponse {
   available_seasons: SeasonTeamOption[];
   position_group: PositionGroup;
   reliability: ReliabilityMetadata;
+  hidden_gem: HiddenGemAssessment;
   metrics: MetricBreakdown[];
   available_charts: ChartDescriptor[];
 }

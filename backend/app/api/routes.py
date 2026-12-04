@@ -22,6 +22,7 @@ from app.schemas.api import (
     ChartType,
     CompetitionInfo,
     HealthResponse,
+    HiddenGemDetailResponse,
     PlayerProfileResponse,
     PlayerSearchResponse,
     SeasonsResponse,
@@ -119,7 +120,7 @@ def get_player_profile(
     team_id: int | None = Query(default=None, gt=0),
     service: ScoutService = Depends(get_scout_service),
 ) -> PlayerProfileResponse:
-    """Return full player bio, raw/per-90/percentile metrics, reliability, and chart descriptors."""
+    """Return full player bio, raw/per-90/percentile metrics, reliability, Hidden Gem, and charts."""
     return _execute_service_call(
         service,
         lambda: service.get_player_profile(
@@ -127,6 +128,28 @@ def get_player_profile(
             league_id=league_id,
             season=season,
             team_id=team_id,
+        ),
+    )
+
+
+@router.get("/players/{player_id}/hidden-gem", response_model=HiddenGemDetailResponse)
+def get_player_hidden_gem(
+    player_id: int = Path(..., gt=0),
+    league_id: int = Query(default=140, gt=0),
+    season: int | None = Query(default=None, ge=1900, le=2100),
+    team_id: int | None = Query(default=None, gt=0),
+    delta: float = Query(default=0.05, ge=0.01, le=0.20),
+    service: ScoutService = Depends(get_scout_service),
+) -> HiddenGemDetailResponse:
+    """Return transparent Hidden Gem Score v0.1 breakdown and weight sensitivity analysis."""
+    return _execute_service_call(
+        service,
+        lambda: service.get_player_hidden_gem(
+            player_id=player_id,
+            league_id=league_id,
+            season=season,
+            team_id=team_id,
+            perturbation_delta=delta,
         ),
     )
 

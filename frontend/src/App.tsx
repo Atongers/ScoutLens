@@ -9,6 +9,7 @@ import {
 } from "./api/client";
 import { ChartGallery } from "./components/ChartGallery";
 import { HeaderBar } from "./components/HeaderBar";
+import { HiddenGemPanel } from "./components/HiddenGemPanel";
 import { PlayerBioHeader } from "./components/PlayerBioHeader";
 import { ReliabilityPanel } from "./components/ReliabilityPanel";
 import { SearchControls } from "./components/SearchControls";
@@ -313,6 +314,11 @@ export function App() {
                 profile={profile}
                 loading={profileLoading}
                 onSelectStint={handleSelectStint}
+              />
+
+              <HiddenGemPanel
+                assessment={profile.hidden_gem}
+                leagueName={profile.league_name}
               />
 
               <ReliabilityPanel
