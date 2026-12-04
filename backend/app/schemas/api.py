@@ -10,6 +10,8 @@ from app.schemas.player import PositionGroup, ReliabilityMetadata, SampleTier
 from app.schemas.provider import DataSourceLiteral
 
 ChartType = Literal["pizza", "radar", "trend", "bars"]
+HiddenGemSignalTier = Literal["strong_signal", "watch_list", "neutral", "unavailable"]
+HiddenGemConfidence = Literal["high", "medium", "low", "unavailable"]
 
 
 class HealthResponse(BaseModel):
@@ -125,6 +127,73 @@ class ChartDescriptor(BaseModel):
     url: str
 
 
+class HiddenGemComponent(BaseModel):
+    """Single transparent component contributing to Hidden Gem Score v0.1."""
+
+    key: Literal["performance", "efficiency", "development"]
+    label: str
+    score: float | None = None
+    base_weight: float
+    effective_weight: float
+    available: bool
+    summary: str
+
+
+class HiddenGemSensitivityScenario(BaseModel):
+    """Score output under one +/- weight perturbation scenario."""
+
+    name: str
+    weights: dict[str, float] = Field(default_factory=dict)
+    score: float
+    delta_from_baseline: float
+    signal_tier: HiddenGemSignalTier
+
+
+class HiddenGemSensitivity(BaseModel):
+    """Weight sensitivity check summary for Hidden Gem Score v0.1."""
+
+    perturbation_delta: float = 0.05
+    baseline_score: float | None = None
+    min_score: float | None = None
+    max_score: float | None = None
+    max_abs_delta: float | None = None
+    tier_stable: bool = True
+    scenarios: list[HiddenGemSensitivityScenario] = Field(default_factory=list)
+
+
+class HiddenGemAssessment(BaseModel):
+    """Rule-based, explainable Hidden Gem Score v0.1 breakdown."""
+
+    version: str
+    score: float | None = None
+    signal_tier: HiddenGemSignalTier
+    signal_label: str
+    confidence: HiddenGemConfidence
+    market_value_included: bool = False
+    position_group: PositionGroup
+    data_coverage: float
+    sample_tier: SampleTier
+    components: list[HiddenGemComponent] = Field(default_factory=list)
+    highlights: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    disclaimer: str
+
+
+class HiddenGemDetailResponse(BaseModel):
+    """Dedicated endpoint response combining assessment and weight sensitivity analysis."""
+
+    player_id: int
+    player_name: str
+    selected_season: int
+    selected_team_id: int
+    selected_team_name: str
+    league_id: int
+    league_name: str
+    reliability: ReliabilityMetadata
+    assessment: HiddenGemAssessment
+    sensitivity: HiddenGemSensitivity
+
+
 class PlayerProfileResponse(BaseModel):
     """Complete single-player profile payload."""
 
@@ -137,5 +206,6 @@ class PlayerProfileResponse(BaseModel):
     available_seasons: list[SeasonTeamOption] = Field(default_factory=list)
     position_group: PositionGroup
     reliability: ReliabilityMetadata
+    hidden_gem: HiddenGemAssessment
     metrics: list[MetricBreakdown] = Field(default_factory=list)
     available_charts: list[ChartDescriptor] = Field(default_factory=list)
