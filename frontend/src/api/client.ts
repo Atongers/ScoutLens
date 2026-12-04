@@ -1,6 +1,7 @@
 import type {
   CompetitionInfo,
   HealthResponse,
+  HiddenGemDetailResponse,
   PlayerProfileResponse,
   PlayerSearchResponse,
   PositionFilter,
@@ -146,6 +147,31 @@ export function getPlayerProfile(
   }
   return fetchJson<PlayerProfileResponse>(
     `/api/players/${params.playerId}?${searchParams.toString()}`,
+    params.signal,
+  );
+}
+
+export interface GetPlayerHiddenGemParams extends GetPlayerProfileParams {
+  delta?: number;
+}
+
+export function getPlayerHiddenGem(
+  params: GetPlayerHiddenGemParams,
+): Promise<HiddenGemDetailResponse> {
+  const searchParams = new URLSearchParams({
+    league_id: String(params.leagueId),
+  });
+  if (params.season !== null) {
+    searchParams.set("season", String(params.season));
+  }
+  if (params.teamId !== null) {
+    searchParams.set("team_id", String(params.teamId));
+  }
+  if (params.delta !== undefined) {
+    searchParams.set("delta", String(params.delta));
+  }
+  return fetchJson<HiddenGemDetailResponse>(
+    `/api/players/${params.playerId}/hidden-gem?${searchParams.toString()}`,
     params.signal,
   );
 }

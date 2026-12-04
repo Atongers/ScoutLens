@@ -1,4 +1,10 @@
-import type { DataMode, DataSourceLiteral, SampleTier } from "../types/scoutlens";
+import type {
+  DataMode,
+  DataSourceLiteral,
+  HiddenGemConfidence,
+  HiddenGemSignalTier,
+  SampleTier,
+} from "../types/scoutlens";
 
 /**
  * Strict missing check: 0 / 0.0 is valid observed data and NEVER treated as missing.
@@ -213,4 +219,40 @@ export function getPercentileTone(percentile: number | null | undefined): string
     return "mid";
   }
   return "low";
+}
+
+export function getSignalTierMeta(tier: HiddenGemSignalTier): {
+  label: string;
+  tone: "success" | "info" | "neutral" | "danger";
+} {
+  switch (tier) {
+    case "strong_signal":
+      return { label: "Strong Scouting Signal", tone: "success" };
+    case "watch_list":
+      return { label: "Worth Monitoring", tone: "info" };
+    case "neutral":
+      return { label: "Baseline / Developing", tone: "neutral" };
+    case "unavailable":
+      return { label: "Unavailable", tone: "danger" };
+  }
+}
+
+export function getConfidenceMeta(confidence: HiddenGemConfidence): {
+  label: string;
+  tone: "success" | "caution" | "warning" | "neutral";
+} {
+  switch (confidence) {
+    case "high":
+      return { label: "High Confidence", tone: "success" };
+    case "medium":
+      return { label: "Moderate Confidence", tone: "caution" };
+    case "low":
+      return { label: "Low Confidence", tone: "warning" };
+    case "unavailable":
+      return { label: "No Score", tone: "neutral" };
+  }
+}
+
+export function formatWeightPercent(weight: number): string {
+  return `${Math.round(weight * 100)}%`;
 }
