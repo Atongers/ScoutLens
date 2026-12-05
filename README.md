@@ -1,5 +1,21 @@
 <div align="center">
 
+# ScoutLens
+
+**Open-source Football Player Intelligence Platform**
+
+Transparent single-player scouting with clean-room per-90 analytics, position peer-group percentiles, rule-based Hidden Gem assessment, data reliability indicators, and `mplsoccer` visualizations.
+
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+[Features](#features) · [Visual Preview](#visual-preview) · [Quick Start](#quick-start) · [Data Modes](#data-modes) · [Technical Details](#technical-details) · [Contributing](#contributing)
+
+</div>
+
 ---
 
 ## Why ScoutLens?
