@@ -1,21 +1,5 @@
 <div align="center">
 
-# ScoutLens
-
-**Open-source Football Player Intelligence Platform (v0.1 MVP)**
-
-Transparent single-player scouting with clean-room per-90 analytics, position peer-group percentiles, data reliability indicators, and `mplsoccer` visualizations.
-
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-
-[Features](#features) · [Visual Preview](#visual-preview) · [Quick Start](#quick-start) · [Data Modes](#data-modes) · [Technical Details](#technical-details) · [Contributing](#contributing)
-
-</div>
-
 ---
 
 ## Why ScoutLens?
@@ -23,6 +7,7 @@ Transparent single-player scouting with clean-room per-90 analytics, position pe
 Most football stats dashboards show raw totals without context—hiding sample sizes, conflating missing data with zeros, or burying methodology inside black-box scores.
 
 **ScoutLens** focuses on **evidence-first, single-player analysis**:
+
 - Every number is tied to its **season, club stint, minutes played, and position peer cohort**.
 - Observed `0` values stay `0`; unreported stats stay `—` and never distort percentile rankings.
 - Runs **completely offline out of the box** using curated La Liga fixtures, with optional **SQLite-cached API-Football** ingestion when you add an API key.
@@ -43,8 +28,8 @@ Most football stats dashboards show raw totals without context—hiding sample s
 
 *Generated directly from ScoutLens's offline La Liga fixture dataset (no API key required):*
 
-| Percentile Pizza (`mplsoccer.PyPizza`) | Per-90 Peer Radar (`mplsoccer.Radar`) |
-| :---: | :---: |
+|              Percentile Pizza (`mplsoccer.PyPizza`)              |            Per-90 Peer Radar (`mplsoccer.Radar`)            |
+| :----------------------------------------------------------------: | :------------------------------------------------------------: |
 | ![ScoutLens Percentile Pizza Sample](docs/assets/sample-pizza.png) | ![ScoutLens Per-90 Radar Sample](docs/assets/sample-radar.png) |
 
 ---
@@ -83,11 +68,11 @@ Open **`http://localhost:5173`** in your browser to search La Liga players and e
 
 Configure data behavior via `.env` (copy from [`.env.example`](.env.example)):
 
-| Mode (`SCOUTLENS_DATA_MODE`) | Behavior | API Key Required? |
-| :--- | :--- | :---: |
-| `fixture` *(default for tests)* | Uses curated offline JSON fixtures in `backend/fixtures/` (`La Liga`, seasons `2025` & `2026`). Zero network calls. | No |
-| `auto` | Uses SQLite cache / offline fixtures, and falls back to live API-Football when `API_KEY` is configured. | Optional |
-| `live` | Fetches live data from `https://v3.football.api-sports.io` (`x-apisports-key`) and caches results in SQLite. | Yes |
+| Mode (`SCOUTLENS_DATA_MODE`)      | Behavior                                                                                                                    | API Key Required? |
+| :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- | :---------------: |
+| `fixture` *(default for tests)* | Uses curated offline JSON fixtures in `backend/fixtures/` (`La Liga`, seasons `2025` & `2026`). Zero network calls. |        No        |
+| `auto`                            | Uses SQLite cache / offline fixtures, and falls back to live API-Football when `API_KEY` is configured.                   |     Optional     |
+| `live`                            | Fetches live data from `https://v3.football.api-sports.io` (`x-apisports-key`) and caches results in SQLite.            |        Yes        |
 
 To enable live API-Football queries:
 
@@ -103,8 +88,9 @@ SCOUTLENS_DATA_MODE=auto
 ## Technical Details
 
 For deeper technical documentation, see:
+
 - [Analytical Methodology](docs/METHODOLOGY.md) — Per-90 formulas, mid-rank percentiles, sample tiers, and limitations
-- [Data Sources & Dictionary](docs/data-source.md) — API-Football v3 integration, offline fixtures, normalization quirks, and field definitions
+- [Data Sources &amp; Dictionary](docs/data-source.md) — API-Football v3 integration, offline fixtures, normalization quirks, and field definitions
 - [System Architecture](docs/architecture.md) — Data flow diagram, module boundaries, SQLite schema, and headless `mplsoccer` rendering
 
 <details>
@@ -160,14 +146,14 @@ ScoutLens/
 <details>
 <summary><strong>REST API Endpoints</strong></summary>
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Service status, active data mode (`fixture` / `live` / `auto`), and cache readiness |
-| `GET` | `/api/competitions` | Supported competitions and available seasons (La Liga `league_id=140`) |
-| `GET` | `/api/seasons?league_id=140` | Season metadata and cached player counts |
-| `GET` | `/api/players/search` | Search players by `q`, `league_id`, `season`, and `position` |
-| `GET` | `/api/players/{player_id}` | Full player profile (bio, raw/per-90/percentiles, reliability metadata, chart URLs) |
-| `GET` | `/api/players/{player_id}/charts/{chart_type}` | Rendered PNG chart (`pizza`, `radar`, `trend`, or `bars`) |
+| Method  | Endpoint                                         | Description                                                                               |
+| :------ | :----------------------------------------------- | :---------------------------------------------------------------------------------------- |
+| `GET` | `/api/health`                                  | Service status, active data mode (`fixture` / `live` / `auto`), and cache readiness |
+| `GET` | `/api/competitions`                            | Supported competitions and available seasons (La Liga `league_id=140`)                  |
+| `GET` | `/api/seasons?league_id=140`                   | Season metadata and cached player counts                                                  |
+| `GET` | `/api/players/search`                          | Search players by `q`, `league_id`, `season`, and `position`                      |
+| `GET` | `/api/players/{player_id}`                     | Full player profile (bio, raw/per-90/percentiles, reliability metadata, chart URLs)       |
+| `GET` | `/api/players/{player_id}/charts/{chart_type}` | Rendered PNG chart (`pizza`, `radar`, `trend`, or `bars`)                         |
 
 </details>
 
@@ -214,4 +200,4 @@ $env:SCOUTLENS_DATA_MODE = "fixture"
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for setup guidelines, clean-room analytics rules, and PR checklists, or open an issue using our [GitHub templates](.github/ISSUE_TEMPLATE). Please follow our [Code of Conduct](CODE_OF_CONDUCT.md) in all project spaces.
 
-See [CHANGELOG.md](CHANGELOG.md) for release history. Released under the [MIT License](LICENSE).
+See [CHANGELOG.md](CHANGELOG.md) for release history and [SECURITY.md](SECURITY.md) for security reporting. Released under the [MIT License](LICENSE).
