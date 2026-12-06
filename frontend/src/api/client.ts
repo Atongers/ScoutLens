@@ -2,10 +2,13 @@ import type {
   CompetitionInfo,
   HealthResponse,
   HiddenGemDetailResponse,
+  PlayerClusterResponse,
   PlayerProfileResponse,
   PlayerSearchResponse,
   PositionFilter,
+  ScalerKind,
   SeasonsResponse,
+  SimilarPlayersResponse,
 } from "../types/scoutlens";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
@@ -172,6 +175,60 @@ export function getPlayerHiddenGem(
   }
   return fetchJson<HiddenGemDetailResponse>(
     `/api/players/${params.playerId}/hidden-gem?${searchParams.toString()}`,
+    params.signal,
+  );
+}
+
+export interface GetSimilarPlayersParams extends GetPlayerProfileParams {
+  topK?: number;
+  scaler?: ScalerKind;
+}
+
+export function getSimilarPlayers(
+  params: GetSimilarPlayersParams,
+): Promise<SimilarPlayersResponse> {
+  const searchParams = new URLSearchParams({
+    league_id: String(params.leagueId),
+  });
+  if (params.season !== null) {
+    searchParams.set("season", String(params.season));
+  }
+  if (params.teamId !== null) {
+    searchParams.set("team_id", String(params.teamId));
+  }
+  if (params.topK !== undefined) {
+    searchParams.set("top_k", String(params.topK));
+  }
+  if (params.scaler !== undefined) {
+    searchParams.set("scaler", params.scaler);
+  }
+  return fetchJson<SimilarPlayersResponse>(
+    `/api/players/${params.playerId}/similar?${searchParams.toString()}`,
+    params.signal,
+  );
+}
+
+export interface GetPlayerClusterParams extends GetPlayerProfileParams {
+  scaler?: ScalerKind;
+}
+
+export function getPlayerCluster(
+  params: GetPlayerClusterParams,
+): Promise<PlayerClusterResponse> {
+  const searchParams = new URLSearchParams({
+    league_id: String(params.leagueId),
+  });
+  if (params.season !== null) {
+    searchParams.set("season", String(params.season));
+  }
+  if (params.teamId !== null) {
+    searchParams.set("team_id", String(params.teamId));
+  }
+  if (params.scaler !== undefined) {
+    searchParams.set("scaler", params.scaler);
+  }
+  return fetchJson<PlayerClusterResponse>(
+    `/api/players/${params.playerId}/cluster?${searchParams.toString()}`,
     params.signal,
   );
 }

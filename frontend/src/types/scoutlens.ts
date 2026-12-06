@@ -38,6 +38,8 @@ export type HiddenGemSignalTier =
 
 export type HiddenGemConfidence = "high" | "medium" | "low" | "unavailable";
 
+export type ScalerKind = "standard" | "robust";
+
 export interface HealthResponse {
   status: "ok";
   mode: DataMode;
@@ -221,4 +223,77 @@ export interface SelectedPlayerTarget {
   leagueId: number;
   season: number;
   teamId: number;
+}
+
+export interface SimilarPlayerItem {
+  player_id: number;
+  player_name: string;
+  team_id: number;
+  team_name: string;
+  age: number | null;
+  season: number;
+  position_group: PositionGroup;
+  minutes: number | null;
+  sample_tier: SampleTier;
+  similarity_score: number;
+  cosine_similarity: number;
+  shared_traits: string[];
+  key_differences: string[];
+}
+
+export interface SimilarPlayersResponse {
+  player_id: number;
+  player_name: string;
+  selected_season: number;
+  selected_team_id: number;
+  selected_team_name: string;
+  league_id: number;
+  league_name: string;
+  position_group: PositionGroup;
+  available: boolean;
+  method: "cosine_knn";
+  scaler: ScalerKind;
+  cohort_size: number;
+  feature_count: number;
+  feature_coverage: number;
+  matches: SimilarPlayerItem[];
+  caveats: string[];
+  unavailable_reason: string | null;
+}
+
+export interface ClusterArchetype {
+  cluster_id: number;
+  label: string;
+  size: number;
+  top_traits: string[];
+  member_player_ids: number[];
+}
+
+export interface ClusterValidationSummary {
+  selected_k: number;
+  silhouette_score: number | null;
+  davies_bouldin_score: number | null;
+  candidate_scores: Record<number, number>;
+}
+
+export interface PlayerClusterResponse {
+  player_id: number;
+  player_name: string;
+  selected_season: number;
+  selected_team_id: number;
+  selected_team_name: string;
+  league_id: number;
+  league_name: string;
+  position_group: PositionGroup;
+  available: boolean;
+  method: "kmeans";
+  scaler: ScalerKind;
+  cohort_size: number;
+  player_cluster_id: number | null;
+  player_archetype: string | null;
+  player_pca_coords: [number, number] | null;
+  validation: ClusterValidationSummary | null;
+  clusters: ClusterArchetype[];
+  caveats: string[];
+  unavailable_reason: string | null;
 }

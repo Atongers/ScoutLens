@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getCompetitions,
   getHealth,
+  getPlayerCluster,
   getPlayerProfile,
   getSeasons,
+  getSimilarPlayers,
   isAbortError,
   searchPlayers,
 } from "./api/client";
@@ -14,10 +16,12 @@ import { PlayerBioHeader } from "./components/PlayerBioHeader";
 import { ReliabilityPanel } from "./components/ReliabilityPanel";
 import { SearchControls } from "./components/SearchControls";
 import { SearchResultsList } from "./components/SearchResultsList";
+import { SimilarPlayersPanel } from "./components/SimilarPlayersPanel";
 import { StatsBreakdownTable } from "./components/StatsBreakdownTable";
 import type {
   CompetitionInfo,
   HealthResponse,
+  PlayerClusterResponse,
   PlayerProfileResponse,
   PlayerSearchItem,
   PlayerSearchResponse,
@@ -25,6 +29,8 @@ import type {
   SeasonSummary,
   SeasonTeamOption,
   SelectedPlayerTarget,
+  SimilarPlayerItem,
+  SimilarPlayersResponse,
 } from "./types/scoutlens";
 
 const DEFAULT_LEAGUE_ID = 140;
@@ -58,6 +64,12 @@ export function App() {
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileRevision, setProfileRevision] = useState<number>(0);
+
+  const [similarData, setSimilarData] = useState<SimilarPlayersResponse | null>(null);
+  const [clusterData, setClusterData] = useState<PlayerClusterResponse | null>(null);
+  const [mlLoading, setMlLoading] = useState<boolean>(false);
+  const [mlError, setMlError] = useState<string | null>(null);
+  const [mlRevision, setMlRevision] = useState<number>(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -197,6 +209,53 @@ export function App() {
     return () => controller.abort();
   }, [selectedTarget, profileRevision]);
 
+  useEffect(() => {
+    if (!selectedTarget) {
+      return;
+    }
+    const controller = new AbortController();
+    setMlLoading(true);
+    setMlError(null);
+
+    Promise.all([
+      getSimilarPlayers({
+        playerId: selectedTarget.playerId,
+        leagueId: selectedTarget.leagueId,
+        season: selectedTarget.season,
+        teamId: selectedTarget.teamId,
+        signal: controller.signal,
+      }),
+      getPlayerCluster({
+        playerId: selectedTarget.playerId,
+        leagueId: selectedTarget.leagueId,
+        season: selectedTarget.season,
+        teamId: selectedTarget.teamId,
+        signal: controller.signal,
+      }),
+    ])
+      .then(([similarResp, clusterResp]) => {
+        setSimilarData(similarResp);
+        setClusterData(clusterResp);
+      })
+      .catch((error: unknown) => {
+        if (isAbortError(error)) {
+          return;
+        }
+        setMlError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load similar player comparisons",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setMlLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [selectedTarget, mlRevision]);
+
   const handleLeagueChange = useCallback((nextLeagueId: number) => {
     setLeagueId(nextLeagueId);
     setSelectedSeason(null);
@@ -236,6 +295,19 @@ export function App() {
       });
     },
     [profile],
+  );
+
+  const handleSelectSimilar = useCallback(
+    (match: SimilarPlayerItem) => {
+      hasAutoSelectedRef.current = true;
+      setSelectedTarget({
+        playerId: match.player_id,
+        leagueId: similarData?.league_id ?? leagueId,
+        season: match.season,
+        teamId: match.team_id,
+      });
+    },
+    [similarData, leagueId],
   );
 
   return (
@@ -329,6 +401,15 @@ export function App() {
               <StatsBreakdownTable
                 metrics={profile.metrics}
                 minutesPlayed={profile.reliability.minutes_played}
+              />
+
+              <SimilarPlayersPanel
+                similar={similarData}
+                cluster={clusterData}
+                loading={mlLoading}
+                error={mlError}
+                onSelectSimilar={handleSelectSimilar}
+                onRetry={() => setMlRevision((prev) => prev + 1)}
               />
 
               <ChartGallery
