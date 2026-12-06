@@ -12,6 +12,7 @@ from app.schemas.provider import DataSourceLiteral
 ChartType = Literal["pizza", "radar", "trend", "bars"]
 HiddenGemSignalTier = Literal["strong_signal", "watch_list", "neutral", "unavailable"]
 HiddenGemConfidence = Literal["high", "medium", "low", "unavailable"]
+ScalerKind = Literal["standard", "robust"]
 
 
 class HealthResponse(BaseModel):
@@ -209,3 +210,86 @@ class PlayerProfileResponse(BaseModel):
     hidden_gem: HiddenGemAssessment
     metrics: list[MetricBreakdown] = Field(default_factory=list)
     available_charts: list[ChartDescriptor] = Field(default_factory=list)
+
+
+class SimilarPlayerItem(BaseModel):
+    """Single peer returned by Cosine/KNN player similarity."""
+
+    player_id: int
+    player_name: str
+    team_id: int
+    team_name: str
+    age: int | None = None
+    season: int
+    position_group: PositionGroup
+    minutes: int | None = None
+    sample_tier: SampleTier
+    similarity_score: float
+    cosine_similarity: float
+    shared_traits: list[str] = Field(default_factory=list)
+    key_differences: list[str] = Field(default_factory=list)
+
+
+class SimilarPlayersResponse(BaseModel):
+    """Response contract for GET /api/players/{player_id}/similar."""
+
+    player_id: int
+    player_name: str
+    selected_season: int
+    selected_team_id: int
+    selected_team_name: str
+    league_id: int
+    league_name: str
+    position_group: PositionGroup
+    available: bool
+    method: Literal["cosine_knn"] = "cosine_knn"
+    scaler: ScalerKind = "standard"
+    cohort_size: int
+    feature_count: int
+    feature_coverage: float
+    matches: list[SimilarPlayerItem] = Field(default_factory=list)
+    caveats: list[str] = Field(default_factory=list)
+    unavailable_reason: str | None = None
+
+
+class ClusterArchetype(BaseModel):
+    """Summary of one K-Means playing-style cluster."""
+
+    cluster_id: int
+    label: str
+    size: int
+    top_traits: list[str] = Field(default_factory=list)
+    member_player_ids: list[int] = Field(default_factory=list)
+
+
+class ClusterValidationSummary(BaseModel):
+    """Internal cluster quality metrics across candidate k values."""
+
+    selected_k: int
+    silhouette_score: float | None = None
+    davies_bouldin_score: float | None = None
+    candidate_scores: dict[int, float] = Field(default_factory=dict)
+
+
+class PlayerClusterResponse(BaseModel):
+    """Response contract for GET /api/players/{player_id}/cluster."""
+
+    player_id: int
+    player_name: str
+    selected_season: int
+    selected_team_id: int
+    selected_team_name: str
+    league_id: int
+    league_name: str
+    position_group: PositionGroup
+    available: bool
+    method: Literal["kmeans"] = "kmeans"
+    scaler: ScalerKind = "standard"
+    cohort_size: int
+    player_cluster_id: int | None = None
+    player_archetype: str | None = None
+    player_pca_coords: tuple[float, float] | None = None
+    validation: ClusterValidationSummary | None = None
+    clusters: list[ClusterArchetype] = Field(default_factory=list)
+    caveats: list[str] = Field(default_factory=list)
+    unavailable_reason: str | None = None

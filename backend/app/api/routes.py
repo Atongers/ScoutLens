@@ -18,14 +18,17 @@ from app.ingestion.exceptions import (
     ProviderTransportError,
     redact_secret,
 )
+from app.ml.features import ScalerKind
 from app.schemas.api import (
     ChartType,
     CompetitionInfo,
     HealthResponse,
     HiddenGemDetailResponse,
+    PlayerClusterResponse,
     PlayerProfileResponse,
     PlayerSearchResponse,
     SeasonsResponse,
+    SimilarPlayersResponse,
 )
 from app.services.scout_service import (
     CompetitionNotFoundError,
@@ -150,6 +153,52 @@ def get_player_hidden_gem(
             season=season,
             team_id=team_id,
             perturbation_delta=delta,
+        ),
+    )
+
+
+@router.get("/players/{player_id}/similar", response_model=SimilarPlayersResponse)
+def get_similar_players(
+    player_id: int = Path(..., gt=0),
+    league_id: int = Query(default=140, gt=0),
+    season: int | None = Query(default=None, ge=1900, le=2100),
+    team_id: int | None = Query(default=None, gt=0),
+    top_k: int = Query(default=5, ge=1, le=20),
+    scaler: ScalerKind = Query(default="standard"),
+    service: ScoutService = Depends(get_scout_service),
+) -> SimilarPlayersResponse:
+    """Return top-K stylistically similar players within the same position cohort."""
+    return _execute_service_call(
+        service,
+        lambda: service.get_similar_players(
+            player_id=player_id,
+            league_id=league_id,
+            season=season,
+            team_id=team_id,
+            top_k=top_k,
+            scaler=scaler,
+        ),
+    )
+
+
+@router.get("/players/{player_id}/cluster", response_model=PlayerClusterResponse)
+def get_player_cluster(
+    player_id: int = Path(..., gt=0),
+    league_id: int = Query(default=140, gt=0),
+    season: int | None = Query(default=None, ge=1900, le=2100),
+    team_id: int | None = Query(default=None, gt=0),
+    scaler: ScalerKind = Query(default="standard"),
+    service: ScoutService = Depends(get_scout_service),
+) -> PlayerClusterResponse:
+    """Return K-Means role archetype assignment and cohort cluster validation metrics."""
+    return _execute_service_call(
+        service,
+        lambda: service.get_player_cluster(
+            player_id=player_id,
+            league_id=league_id,
+            season=season,
+            team_id=team_id,
+            scaler=scaler,
         ),
     )
 

@@ -278,3 +278,47 @@ def test_hidden_gem_profile_and_sensitivity_endpoint(tmp_path: Path) -> None:
             client.get("/api/players/133609/hidden-gem", params={"delta": 0.50}).status_code
             == 422
         )
+
+
+def test_similarity_and_cluster_endpoints(tmp_path: Path) -> None:
+    app = create_app(_fixture_settings(tmp_path))
+    with TestClient(app) as client:
+        sim_resp = client.get(
+            "/api/players/133609/similar",
+            params={"league_id": 140, "season": 2026, "top_k": 3, "scaler": "robust"},
+        )
+        assert sim_resp.status_code == 200
+        sim = sim_resp.json()
+        assert sim["available"] is True
+        assert sim["scaler"] == "robust"
+        assert len(sim["matches"]) == 3
+        assert all(m["player_id"] != 133609 for m in sim["matches"])
+
+        cluster_resp = client.get(
+            "/api/players/133609/cluster",
+            params={"league_id": 140, "season": 2026},
+        )
+        assert cluster_resp.status_code == 200
+        cl = cluster_resp.json()
+        assert cl["available"] is True
+        assert cl["player_archetype"] is not None
+        assert cl["validation"]["selected_k"] >= 2
+        assert -1.0 <= cl["validation"]["silhouette_score"] <= 1.0
+
+        # 0-minute player (Gavi 296667) returns 200 with available=False
+        gavi_sim = client.get("/api/players/296667/similar", params={"season": 2026}).json()
+        gavi_cl = client.get("/api/players/296667/cluster", params={"season": 2026}).json()
+        assert gavi_sim["available"] is False
+        assert gavi_sim["matches"] == []
+        assert gavi_cl["available"] is False
+
+        # Tiny Goalkeeper cohort (n=2) returns available=False for clustering cleanly
+        oblak_resp = client.get("/api/players/54/cluster", params={"season": 2026})
+        assert oblak_resp.status_code == 200
+        oblak_cl = oblak_resp.json()
+        assert oblak_cl["available"] is False
+        assert oblak_cl["unavailable_reason"] is not None
+
+        assert client.get("/api/players/999999999/similar").status_code == 404
+        assert client.get("/api/players/133609/similar", params={"top_k": 50}).status_code == 422
+        assert client.get("/api/players/133609/cluster", params={"scaler": "minmax"}).status_code == 422

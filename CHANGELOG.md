@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
-- Added `SECURITY.md` security policy and vulnerability reporting guidelines, linked from `README.md`.
+- **ML Feature Engineering & Scaling Pipeline**: Added `scikit-learn` feature matrix builder supporting `StandardScaler` and `RobustScaler`, `0`-minute exclusion, and explicit pre-imputation coverage tracking ([#23](https://github.com/Atongers/ScoutLens/issues/23)).
+- **Cosine Similarity & KNN Engine**: Added `NearestNeighbors` cosine peer matching within `(league_id, season, position_group)` cohorts with shared traits, key differences, and small-sample caveats ([#24](https://github.com/Atongers/ScoutLens/issues/24)).
+- **K-Means Role Archetype Clustering**: Added deterministic `KMeans` role clustering with Silhouette & Davies-Bouldin validation metrics, 2D PCA coordinates, and football archetype labels ([#25](https://github.com/Atongers/ScoutLens/issues/25)).
+- **FastAPI Similarity & Cluster Endpoints**: Added `GET /api/players/{player_id}/similar` and `GET /api/players/{player_id}/cluster` with typed Pydantic v2 contracts ([#26](https://github.com/Atongers/ScoutLens/issues/26)).
+- **Similar Players & Role Archetype Panel**: Added interactive `SimilarPlayersPanel` to the React dashboard with clickable peer cards and playing-style badges ([#27](https://github.com/Atongers/ScoutLens/issues/27)).
+- **Tests, Model Card & Security Policy**: Added offline ML unit/API/E2E tests, `docs/model-card-v0.3.md`, Phase 4 methodology docs ([#28](https://github.com/Atongers/ScoutLens/issues/28)), and `SECURITY.md`.
 
 ## [0.2.0] - 2026-12-04
 
@@ -51,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved active button, category pill, and selected player card text contrast on hover.
 - Ensured chart cards reset loading/error states when switching between players at the same club and season.
 
-[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Atongers/ScoutLens/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Atongers/ScoutLens/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Atongers/ScoutLens/releases/tag/v0.1.0

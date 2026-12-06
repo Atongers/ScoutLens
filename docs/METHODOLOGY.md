@@ -156,3 +156,29 @@ If one component is unavailable, remaining active component weights are proporti
 - **Signal Tiers**: `strong_signal` (`80.0–100.0`), `watch_list` (`65.0–79.9`), `neutral` (`0.0–64.9`), `unavailable` (`None`).
 - **Confidence Tiers**: `low` when `minutes < 450`, `peer_group_size < 5`, or `completeness_ratio < 0.55`; `medium` when `450 <= minutes < 900`, `completeness_ratio < 0.75`, or `< 3` active components; `high` otherwise.
 - **Weight Sensitivity**: `GET /api/players/{player_id}/hidden-gem` perturbs each active component weight by `±5%` (configurable via `delta`) and reports `min_score`, `max_score`, `max_abs_delta`, and `tier_stable`.
+
+---
+
+## 9. Player Similarity & Role Clustering (`v0.3.0`)
+
+Implemented in `backend/app/ml/` using `scikit-learn` (`SimpleImputer`, `StandardScaler`, `RobustScaler`, `NearestNeighbors`, `KMeans`, and `PCA`), strictly partitioned by `(league_id, season, position_group)` across active players (`minutes > 0`).
+
+### Feature Matrix & Null Handling
+1. Extracts comparable values (`per_90` for count metrics, raw rate for `passes_accuracy` and `rating`) across all role metrics (`backend/app/ml/features.py`), preserving `0` vs `None`.
+2. Excludes `0`-minute players and drops any metric that is `None` for all active cohort members.
+3. Records each player's pre-imputation `feature_coverage` and `imputed_fields` explicitly before applying cohort-median imputation (`SimpleImputer(strategy="median")`) strictly inside the ML matrix (raw database records and UI tables remain `None` / `—`).
+4. Scales features using `StandardScaler` by default (or `RobustScaler` when `scaler=robust`), guarding zero-variance columns cleanly to `0.0`.
+
+### Cosine Similarity & KNN (`backend/app/ml/similarity.py`)
+- Uses `NearestNeighbors(metric="cosine", algorithm="brute")` on scaled vectors, excluding the target player stint itself.
+- Similarity score is mapped from cosine similarity $s \in [-1, 1]$ to $[0, 100]$:
+
+$$\text{similarity\_score} = \frac{s + 1.0}{2.0} \times 100.0$$
+
+- Surfaces up to 3 shared traits (smallest $|z_{\text{target}} - z_{\text{peer}}|$) and up to 2 key differences ($|z_{\text{target}} - z_{\text{peer}}| \ge 0.35$).
+
+### K-Means Role Archetypes (`backend/app/ml/clustering.py`)
+- Requires at least `4` active players and `3` distinct feature profiles in the cohort (`available = False` for smaller cohorts such as `Goalkeeper` fixtures with $n=2$).
+- Evaluates $k \in [2, \min(4, n-1)]$ with `KMeans(random_state=42, n_init=10)` and selects $k$ maximizing `silhouette_score` alongside `davies_bouldin_score`.
+- Derives football-domain archetype labels from positive centroid z-scores and computes optional 2D `PCA` coordinates.
+- **Caveats**: Cosine similarity measures directional style alignment rather than equal quality or market value; small-sample players (`< 900` mins) and small cohorts (`< 15` peers) carry explicit caveats. See [Model Card v0.3](model-card-v0.3.md).
