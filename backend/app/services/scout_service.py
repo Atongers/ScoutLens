@@ -24,9 +24,14 @@ from app.ingestion.exceptions import (
     redact_secret,
 )
 from app.ingestion.service import IngestionService
+from app.ml.clustering import cluster_player_cohort
+from app.ml.features import ScalerKind
+from app.ml.similarity import find_similar_players
 from app.schemas.api import (
     ChartDescriptor,
     ChartType,
+    ClusterArchetype,
+    ClusterValidationSummary,
     CompetitionInfo,
     HealthResponse,
     HiddenGemAssessment,
@@ -35,12 +40,15 @@ from app.schemas.api import (
     HiddenGemSensitivity,
     HiddenGemSensitivityScenario,
     PlayerBio,
+    PlayerClusterResponse,
     PlayerProfileResponse,
     PlayerSearchItem,
     PlayerSearchResponse,
     SeasonsResponse,
     SeasonSummary,
     SeasonTeamOption,
+    SimilarPlayerItem,
+    SimilarPlayersResponse,
 )
 from app.schemas.player import NormalizedPlayerSeason, PositionGroup
 from app.schemas.provider import DataSourceLiteral
@@ -760,4 +768,119 @@ class ScoutService:
             chart_type,
             bundle,
             season_histories=season_histories,
+        )
+
+    def get_similar_players(
+        self,
+        *,
+        player_id: int,
+        league_id: int | None = None,
+        season: int | None = None,
+        team_id: int | None = None,
+        top_k: int = 5,
+        scaler: ScalerKind = "standard",
+    ) -> SimilarPlayersResponse:
+        """Find top-K stylistically similar players in the same (league, season, position) cohort."""
+        target_league = league_id or self.settings.default_league_id
+        selected, _, cohort, _, _, _ = self._resolve_player_context(
+            player_id=player_id,
+            league_id=target_league,
+            season=season,
+            team_id=team_id,
+        )
+        result = find_similar_players(selected, cohort, top_k=top_k, scaler=scaler)
+        return SimilarPlayersResponse(
+            player_id=selected.player_id,
+            player_name=selected.player_name,
+            selected_season=selected.season,
+            selected_team_id=selected.team_id,
+            selected_team_name=selected.team_name,
+            league_id=selected.league_id,
+            league_name=selected.league_name,
+            position_group=selected.position_group,
+            available=result.available,
+            method=result.method,
+            scaler=result.scaler,
+            cohort_size=result.cohort_size,
+            feature_count=result.feature_count,
+            feature_coverage=result.feature_coverage,
+            matches=[
+                SimilarPlayerItem(
+                    player_id=m.player_id,
+                    player_name=m.player_name,
+                    team_id=m.team_id,
+                    team_name=m.team_name,
+                    age=m.age,
+                    season=m.season,
+                    position_group=m.position_group,
+                    minutes=m.minutes,
+                    sample_tier=m.sample_tier,
+                    similarity_score=m.similarity_score,
+                    cosine_similarity=m.cosine_similarity,
+                    shared_traits=list(m.shared_traits),
+                    key_differences=list(m.key_differences),
+                )
+                for m in result.matches
+            ],
+            caveats=list(result.caveats),
+            unavailable_reason=result.unavailable_reason,
+        )
+
+    def get_player_cluster(
+        self,
+        *,
+        player_id: int,
+        league_id: int | None = None,
+        season: int | None = None,
+        team_id: int | None = None,
+        scaler: ScalerKind = "standard",
+    ) -> PlayerClusterResponse:
+        """Compute K-Means role archetype clustering for the player's active cohort."""
+        target_league = league_id or self.settings.default_league_id
+        selected, _, cohort, _, _, _ = self._resolve_player_context(
+            player_id=player_id,
+            league_id=target_league,
+            season=season,
+            team_id=team_id,
+        )
+        result = cluster_player_cohort(selected, cohort, scaler=scaler)
+        validation = (
+            ClusterValidationSummary(
+                selected_k=result.validation.selected_k,
+                silhouette_score=result.validation.silhouette_score,
+                davies_bouldin_score=result.validation.davies_bouldin_score,
+                candidate_scores=result.validation.candidate_scores,
+            )
+            if result.validation is not None
+            else None
+        )
+        return PlayerClusterResponse(
+            player_id=selected.player_id,
+            player_name=selected.player_name,
+            selected_season=selected.season,
+            selected_team_id=selected.team_id,
+            selected_team_name=selected.team_name,
+            league_id=selected.league_id,
+            league_name=selected.league_name,
+            position_group=selected.position_group,
+            available=result.available,
+            method=result.method,
+            scaler=result.scaler,
+            cohort_size=result.cohort_size,
+            player_cluster_id=result.player_cluster_id,
+            player_archetype=result.player_archetype,
+            player_pca_coords=result.player_pca_coords,
+            validation=validation,
+            clusters=[
+                ClusterArchetype(
+                    cluster_id=c.cluster_id,
+                    label=c.label,
+                    size=c.size,
+                    top_traits=list(c.top_traits),
+                    member_player_ids=list(c.member_player_ids),
+                )
+                for c in result.clusters
+            ],
+            caveats=list(result.caveats),
+            unavailable_reason=result.unavailable_reason,
         )
