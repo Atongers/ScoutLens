@@ -42,32 +42,44 @@ class RateLimitMiddleware:
         client = scope.get("client")
         client_ip = str(client[0]) if client else "unknown"
         now = self._clock()
+        blocked: tuple[list[tuple[bytes, bytes]], bytes] | None = None
         with self._lock:
             cutoff = now - self.window_seconds
-            for ip, events in list(self._requests.items()):
-                while events and events[0] <= cutoff:
-                    events.popleft()
-                if not events:
-                    del self._requests[ip]
-
             requests = self._requests[client_ip]
+            while requests and requests[0] <= cutoff:
+                requests.popleft()
+            if len(self._requests) > 1024:
+                for ip, events in list(self._requests.items()):
+                    while events and events[0] <= cutoff:
+                        events.popleft()
+                    if not events:
+                        del self._requests[ip]
+
+                # The sweep may have removed this IP's now-empty deque.
+                requests = self._requests[client_ip]
+
             if len(requests) >= self.requests_per_window:
                 retry_after = max(1, math.ceil(requests[0] + self.window_seconds - now))
                 reset_at = math.ceil(self._wall_clock() + retry_after)
+                body = json.dumps(
+                    {"detail": "Rate limit exceeded. Please try again later."}
+                ).encode("utf-8")
                 headers = [
                     (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
                     (b"retry-after", str(retry_after).encode("ascii")),
                     (b"x-ratelimit-limit", str(self.requests_per_window).encode("ascii")),
                     (b"x-ratelimit-remaining", b"0"),
                     (b"x-ratelimit-reset", str(reset_at).encode("ascii")),
                 ]
-                body = json.dumps(
-                    {"detail": "Rate limit exceeded. Please try again later."}
-                ).encode("utf-8")
-                await self._send_response(send, 429, headers, body)
-                return
+                blocked = (headers, body)
+            else:
+                requests.append(now)
 
-            requests.append(now)
+        if blocked is not None:
+            headers, body = blocked
+            await self._send_response(send, 429, headers, body)
+            return
 
         await self.app(scope, receive, send)
 

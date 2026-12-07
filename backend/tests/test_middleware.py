@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.config import DEFAULT_FIXTURES_DIR, Settings, get_settings
 from app.main import create_app
+from app.middleware.rate_limit import RateLimitMiddleware
 
 
 def _settings(tmp_path: Path, **overrides: object) -> Settings:
@@ -58,6 +60,70 @@ def test_rate_limit_returns_headers_and_cors_and_preflight_bypasses_limit(
     assert blocked.headers["x-content-type-options"] == "nosniff"
     assert blocked.headers["x-frame-options"] == "DENY"
     assert blocked.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+
+def test_rate_limit_disabled_allows_exceeding_limit(tmp_path: Path) -> None:
+    app = create_app(
+        _settings(
+            tmp_path,
+            rate_limit_enabled=False,
+            rate_limit_per_minute=1,
+            rate_limit_window_seconds=60,
+        )
+    )
+    with TestClient(app) as client:
+        for _ in range(3):
+            assert client.get("/api/health").status_code == 200
+
+
+async def _ok_app(scope, receive, send):
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 200,
+            "headers": [(b"content-type", b"text/plain")],
+        }
+    )
+    await send({"type": "http.response.body", "body": b"ok"})
+
+
+def _call(middleware: RateLimitMiddleware, ip: str) -> int:
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/health",
+        "headers": [],
+        "client": (ip, 12345),
+    }
+    asyncio.run(middleware(scope, receive, send))
+    return sent[0]["status"]
+
+
+def test_sliding_window_expiry_and_per_ip_isolation() -> None:
+    now = [1000.0]
+    middleware = RateLimitMiddleware(
+        _ok_app,
+        requests_per_window=2,
+        window_seconds=60,
+        clock=lambda: now[0],
+        wall_clock=lambda: 1_700_000_000.0,
+    )
+    assert _call(middleware, "10.0.0.1") == 200
+    assert _call(middleware, "10.0.0.1") == 200
+    assert _call(middleware, "10.0.0.1") == 429
+    # A different IP has its own budget.
+    assert _call(middleware, "10.0.0.2") == 200
+    # After the window slides past, the first IP is allowed again.
+    now[0] += 61.0
+    assert _call(middleware, "10.0.0.1") == 200
 
 
 def test_security_headers_preserve_png_chart_response(tmp_path: Path) -> None:
