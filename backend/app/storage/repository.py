@@ -16,7 +16,6 @@ from app.schemas.player import NormalizedPlayerSeason
 from app.schemas.provider import RawSnapshot
 from app.storage.schema import REQUIRED_TABLES, SCHEMA_SQL
 
-
 _CANONICAL_POSITION_GROUPS: dict[str, str] = {
     "attacker": "Attacker",
     "midfielder": "Midfielder",
