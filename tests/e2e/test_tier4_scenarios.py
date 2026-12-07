@@ -196,7 +196,7 @@ def test_t4_scen_05_full_stack_uvicorn_startup_and_frontend_build_smoke(
 @pytest.mark.api
 @pytest.mark.offline
 def test_t4_scen_06_oss_contributor_and_agents_governance_audit(repo_root, api_client) -> None:
-    """Scenario 6: End-to-end OSS docs, .github templates, .agents/ governance, and secret isolation audit."""
+    """Scenario 6: End-to-end OSS docs, .github templates, optional local .agents/, and secret isolation audit."""
     for rel in (
         "README.md",
         "LICENSE",
@@ -207,12 +207,17 @@ def test_t4_scen_06_oss_contributor_and_agents_governance_audit(repo_root, api_c
         ".github/ISSUE_TEMPLATE/bug_report.md",
         ".github/ISSUE_TEMPLATE/feature_request.md",
         ".github/ISSUE_TEMPLATE/config.yml",
-        ".agents/rules/scoutlens-core.md",
-        ".agents/rules/analytics-integrity.md",
-        ".agents/skills/github-workflow/SKILL.md",
-        ".agents/skills/scoutlens-dev/SKILL.md",
     ):
         assert (repo_root / rel).is_file(), f"Missing governance/OSS file: {rel}"
+
+    if (repo_root / ".agents").is_dir():
+        for rel in (
+            ".agents/rules/scoutlens-core.md",
+            ".agents/rules/analytics-integrity.md",
+            ".agents/skills/github-workflow/SKILL.md",
+            ".agents/skills/scoutlens-dev/SKILL.md",
+        ):
+            assert (repo_root / rel).is_file(), f"Missing local .agents governance file: {rel}"
 
     gitignore_lines = (repo_root / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert is_ignored_by_gitignore_rules(".env", gitignore_lines)
