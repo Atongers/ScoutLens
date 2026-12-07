@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router as api_router
 from app.config import Settings, get_settings
 from app.ingestion.service import IngestionService
+from app.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.services.scout_service import ScoutService
 from app.storage.repository import CacheRepository
 
@@ -49,6 +50,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if "http://localhost:3000" in cors_origins and "http://127.0.0.1:3000" not in cors_origins:
         cors_origins.append("http://127.0.0.1:3000")
 
+    # Starlette puts each newly added middleware outside earlier entries.
+    # Register these first so CORS wraps them and handles preflight itself.
+    app.add_middleware(
+        RateLimitMiddleware,
+        enabled=resolved_settings.rate_limit_enabled,
+        requests_per_window=resolved_settings.rate_limit_per_minute,
+        window_seconds=resolved_settings.rate_limit_window_seconds,
+    )
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
