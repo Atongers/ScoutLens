@@ -118,6 +118,7 @@ export interface ReliabilityMetadata {
   fetched_at: string;
   source: DataSourceLiteral;
   is_cached: boolean;
+  is_stale?: boolean;
   completeness_ratio: number;
   missing_fields: string[];
   validation_warnings: string[];
