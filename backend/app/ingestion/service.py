@@ -22,7 +22,8 @@ from app.ingestion.exceptions import (
 from app.ingestion.local_fixture import LocalFixtureProvider
 from app.schemas.player import NormalizedPlayerSeason
 from app.schemas.provider import DataSourceLiteral
-from app.storage.repository import CacheRepository, compute_params_hash
+from app.storage.protocol import CacheRepositoryProtocol
+from app.storage.repository import compute_params_hash
 from app.validation.pipeline import validate_and_normalize_response
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ class IngestionService:
     def __init__(
         self,
         settings: Settings,
-        cache: CacheRepository,
+        cache: CacheRepositoryProtocol,
         live_client: ApiFootballClient | None = None,
         fixture_provider: LocalFixtureProvider | None = None,
     ) -> None:

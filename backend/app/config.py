@@ -39,6 +39,7 @@ class Settings(BaseModel):
     api_football_base_url: str = DEFAULT_API_BASE_URL
     data_mode: DataMode = "auto"
     db_path: Path = DEFAULT_DB_PATH
+    database_url: SecretStr | None = Field(default=None, repr=False)
     fixtures_dir: Path = DEFAULT_FIXTURES_DIR
     default_league_id: int = DEFAULT_LEAGUE_ID
     default_league_name: str = DEFAULT_LEAGUE_NAME
@@ -98,15 +99,29 @@ class Settings(BaseModel):
         value = self.api_key.get_secret_value().strip()
         return value or None
 
+    @property
+    def has_database_url(self) -> bool:
+        """Return True when a non-blank DATABASE_URL is configured."""
+        return self.get_database_url_value() is not None
+
+    def get_database_url_value(self) -> str | None:
+        """Return raw DATABASE_URL only when initializing a storage backend."""
+        if self.database_url is None:
+            return None
+        value = self.database_url.get_secret_value().strip()
+        return value or None
+
     def __repr__(self) -> str:
-        # Never expose api_key contents in repr output or tracebacks.
+        # Never expose api_key or database credentials in repr output or tracebacks.
         key_state = "SecretStr('**********')" if self.has_api_key else "None"
+        db_url_state = "SecretStr('**********')" if self.has_database_url else "None"
         return (
             "Settings("
             f"api_key={key_state}, "
             f"api_football_base_url={self.api_football_base_url!r}, "
             f"data_mode={self.data_mode!r}, "
             f"db_path={self.db_path!r}, "
+            f"database_url={db_url_state}, "
             f"fixtures_dir={self.fixtures_dir!r}, "
             f"default_league_id={self.default_league_id!r}, "
             f"default_seasons={self.default_seasons!r}, "
@@ -208,6 +223,8 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
     data_mode: DataMode = raw_mode  # type: ignore[assignment]
 
     db_path = _resolve_path(_resolve_env("SCOUTLENS_DB_PATH"), DEFAULT_DB_PATH)
+    raw_database_url = (_resolve_env("DATABASE_URL") or "").strip()
+    database_url = SecretStr(raw_database_url) if raw_database_url else None
     fixtures_dir = _resolve_path(_resolve_env("SCOUTLENS_FIXTURES_DIR"), DEFAULT_FIXTURES_DIR)
     base_url = (_resolve_env("API_FOOTBALL_BASE_URL") or DEFAULT_API_BASE_URL).strip()
     default_league_id = _parse_positive_int(
@@ -247,6 +264,7 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         api_football_base_url=base_url,
         data_mode=data_mode,
         db_path=db_path,
+        database_url=database_url,
         fixtures_dir=fixtures_dir,
         default_league_id=default_league_id,
         default_seasons=default_seasons,

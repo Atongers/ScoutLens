@@ -52,7 +52,8 @@ from app.schemas.api import (
 )
 from app.schemas.player import NormalizedPlayerSeason, PositionGroup
 from app.schemas.provider import DataSourceLiteral
-from app.storage.repository import CacheRepository, compute_params_hash
+from app.storage.protocol import CacheRepositoryProtocol
+from app.storage.repository import compute_params_hash
 from app.validation.pipeline import build_reliability_metadata
 from app.viz import PlayerAnalyticsBundle, SeasonTrendPoint
 
@@ -135,7 +136,7 @@ class ScoutService:
     def __init__(
         self,
         settings: Settings,
-        cache: CacheRepository,
+        cache: CacheRepositoryProtocol,
         ingestion: IngestionService,
     ) -> None:
         self.settings = settings

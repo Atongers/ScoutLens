@@ -13,7 +13,7 @@ from app.config import Settings, get_settings
 from app.ingestion.service import IngestionService
 from app.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.services.scout_service import ScoutService
-from app.storage.repository import CacheRepository
+from app.storage.factory import create_cache_repository
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -22,7 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        cache = CacheRepository(resolved_settings.db_path)
+        cache = create_cache_repository(resolved_settings)
         cache.initialize()
         ingestion = IngestionService(resolved_settings, cache)
         scout_service = ScoutService(resolved_settings, cache, ingestion)
