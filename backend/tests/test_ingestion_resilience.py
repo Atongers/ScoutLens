@@ -1,0 +1,375 @@
+"""Offline tests for API-Football retry/backoff, season TTL, and stale-cache fallback."""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from app.config import DEFAULT_FIXTURES_DIR, Settings, get_settings
+from app.ingestion.api_football import ApiFootballClient
+from app.ingestion.exceptions import (
+    MissingApiKeyError,
+    ProviderAuthError,
+    ProviderPlanError,
+    ProviderQueryError,
+    ProviderTransportError,
+)
+from app.ingestion.service import IngestionService
+from app.services.scout_service import ScoutService
+from app.storage.repository import CacheRepository
+
+
+def _player_envelope(
+    *,
+    player_id: int = 133609,
+    name: str = "Pedri",
+    team_id: int = 529,
+    team_name: str = "FC Barcelona",
+    league_id: int = 140,
+    season: int = 2026,
+    minutes: int = 1090,
+    goals_total: int | None = 0,
+    assists: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "get": "players",
+        "parameters": {"league": str(league_id), "season": str(season)},
+        "errors": [],
+        "results": 1,
+        "paging": {"current": 1, "total": 1},
+        "response": [
+            {
+                "player": {
+                    "id": player_id,
+                    "name": name,
+                    "firstname": name,
+                    "lastname": name,
+                    "age": 23,
+                    "nationality": "Spain",
+                    "height": "174 cm",
+                    "weight": "60 kg",
+                    "injured": False,
+                },
+                "statistics": [
+                    {
+                        "team": {"id": team_id, "name": team_name},
+                        "league": {"id": league_id, "name": "La Liga", "season": season},
+                        "games": {
+                            "appearences": 13,
+                            "lineups": 12,
+                            "minutes": minutes,
+                            "position": "Midfielder",
+                            "rating": "7.50",
+                        },
+                        "goals": {"total": goals_total, "assists": assists},
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def _live_settings(
+    tmp_path: Path,
+    *,
+    data_mode: str = "live",
+    active_ttl: int = 86400,
+    completed_ttl: int = 2592000,
+) -> Settings:
+    return Settings(
+        api_key=SecretStr("super-secret-resilience-key"),
+        data_mode=data_mode,  # type: ignore[arg-type]
+        db_path=tmp_path / "resilience.db",
+        fixtures_dir=DEFAULT_FIXTURES_DIR,
+        api_max_retries=2,
+        api_retry_base_delay_seconds=0.5,
+        api_retry_max_delay_seconds=4.0,
+        cache_ttl_active_season_seconds=active_ttl,
+        cache_ttl_completed_season_seconds=completed_ttl,
+    )
+
+
+def test_retry_recovers_after_transient_timeout_and_5xx() -> None:
+    attempts = 0
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ReadTimeout("timed out", request=request)
+        if attempts == 2:
+            return httpx.Response(503, json={"message": "upstream busy"})
+        return httpx.Response(200, json={"errors": [], "response": [{"league": {"id": 140}}]})
+
+    client = ApiFootballClient(
+        api_key="test-key-xyz",
+        max_retries=3,
+        retry_base_delay=0.5,
+        retry_max_delay=4.0,
+        sleep_fn=delays.append,
+        jitter_fn=lambda low, high: 0.0,
+        transport=httpx.MockTransport(handler),
+    )
+    resp = client.fetch_leagues(league_id=140)
+    assert attempts == 3
+    assert delays == [0.5, 1.0]
+    assert resp.payload["response"][0]["league"]["id"] == 140
+
+
+def test_retry_honors_http_429_retry_after_and_payload_rate_limit() -> None:
+    attempts = 0
+    delays: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "3"}, json={})
+        if attempts == 2:
+            return httpx.Response(
+                200,
+                json={"errors": {"rateLimit": "Too many requests per minute"}, "response": []},
+            )
+        return httpx.Response(200, json=_player_envelope())
+
+    client = ApiFootballClient(
+        api_key="test-key-xyz",
+        max_retries=3,
+        retry_base_delay=0.5,
+        retry_max_delay=2.0,
+        sleep_fn=delays.append,
+        jitter_fn=lambda low, high: 0.0,
+        transport=httpx.MockTransport(handler),
+    )
+    resp = client.fetch_players(league_id=140, season=2026)
+    assert attempts == 3
+    assert delays == [3.0, 1.0]
+    assert len(resp.payload["response"]) == 1
+
+
+def test_retry_exhaustion_redacts_secret_in_logs_and_exception(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    secret = "secret-token-999999"
+    delays: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, json={"error": f"bad gateway for {secret}"})
+
+    client = ApiFootballClient(
+        api_key=secret,
+        max_retries=2,
+        retry_base_delay=0.25,
+        retry_max_delay=1.0,
+        sleep_fn=delays.append,
+        jitter_fn=lambda low, high: 0.0,
+        transport=httpx.MockTransport(handler),
+    )
+    with caplog.at_level(logging.WARNING), pytest.raises(ProviderTransportError) as exc_info:
+        client.fetch_leagues(league_id=140)
+
+    assert len(delays) == 2
+    assert secret not in str(exc_info.value)
+    assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status_code", "payload", "expected_exc"),
+    [
+        (401, {}, ProviderAuthError),
+        (200, {"errors": {"plan": "Free plan cannot access season"}, "response": []}, ProviderPlanError),
+        (400, {}, ProviderQueryError),
+    ],
+)
+def test_non_transient_errors_fail_fast_without_retry(
+    status_code: int,
+    payload: dict[str, Any],
+    expected_exc: type[Exception],
+) -> None:
+    calls = 0
+    delays: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(status_code, json=payload)
+
+    client = ApiFootballClient(
+        api_key="test-key-xyz",
+        max_retries=3,
+        sleep_fn=delays.append,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(expected_exc):
+        client.fetch_leagues(league_id=140)
+
+    assert calls == 1
+    assert delays == []
+
+
+def test_missing_api_key_fails_fast_without_retry() -> None:
+    client = ApiFootballClient(api_key=None, max_retries=3)
+    with pytest.raises(MissingApiKeyError):
+        client.fetch_leagues(league_id=140)
+
+
+def test_differentiated_season_ttls_and_stale_cache_fallback_over_fixtures(
+    tmp_path: Path,
+) -> None:
+    now_ref = [datetime.now(UTC)]
+    mode = {"fail": False}
+    live_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal live_calls
+        live_calls += 1
+        if mode["fail"]:
+            return httpx.Response(429, json={})
+        season_param = int(request.url.params.get("season", "2026"))
+        goals = 4 if season_param == 2026 else 2
+        return httpx.Response(
+            200,
+            json=_player_envelope(season=season_param, goals_total=goals, assists=None),
+        )
+
+    settings = _live_settings(
+        tmp_path,
+        data_mode="auto",
+        active_ttl=3600,
+        completed_ttl=86400,
+    )
+    cache = CacheRepository(settings.db_path)
+    live_client = ApiFootballClient(
+        api_key=settings.get_api_key_value(),
+        max_retries=0,
+        transport=httpx.MockTransport(handler),
+    )
+    service = IngestionService(
+        settings,
+        cache,
+        live_client=live_client,
+        clock=lambda: now_ref[0],
+    )
+
+    try:
+        # Initial live fetches populate cache for completed (2025) and active (2026) seasons.
+        res_2025 = service.ingest_players(league_id=140, season=2025)
+        res_2026 = service.ingest_players(league_id=140, season=2026)
+        assert res_2025.cache_status == "live" and res_2026.cache_status == "live"
+        assert live_calls == 2
+
+        # Advance 2 hours: active season (2026, TTL=1h) expires; completed season (2025, TTL=24h) stays fresh.
+        now_ref[0] += timedelta(hours=2)
+        fresh_2025 = service.ingest_players(league_id=140, season=2025)
+        assert fresh_2025.is_cached is True
+        assert fresh_2025.is_stale is False
+        assert fresh_2025.cache_status == "fresh"
+        assert live_calls == 2
+
+        # Upstream hits 429: expired active season (2026) serves stale cache INSTEAD of fixture fallback.
+        mode["fail"] = True
+        stale_2026 = service.ingest_players(league_id=140, season=2026)
+        assert live_calls == 3
+        assert stale_2026.source == "sqlite-cache"
+        assert stale_2026.is_cached is True
+        assert stale_2026.is_stale is True
+        assert stale_2026.fallback_used is True
+        assert stale_2026.cache_status == "stale"
+        assert "stale_cache_fallback:ProviderRateLimitError" in stale_2026.warnings
+        assert len(stale_2026.records) == 1
+        assert stale_2026.records[0].goals_total == 4
+        assert stale_2026.records[0].assists is None
+
+        latest_run = cache.get_latest_ingestion_run(league_id=140, season=2026)
+        assert latest_run is not None
+        assert latest_run["status"] == "fallback"
+
+        # Verify ScoutService propagates stale status and warning to ReliabilityMetadata.
+        scout_service = ScoutService(settings, cache, service)
+        profile = scout_service.get_player_profile(player_id=133609, league_id=140, season=2026)
+        assert profile.reliability.is_cached is True
+        assert profile.reliability.is_stale is True
+        assert "stale_cache_fallback:ProviderRateLimitError" in profile.reliability.validation_warnings
+    finally:
+        live_client.close()
+        cache.close()
+
+
+def test_stale_cache_fallback_in_live_mode_preserves_zero_and_null_and_disables_when_ttl_zero(
+    tmp_path: Path,
+) -> None:
+    now_ref = [datetime.now(UTC)]
+    mode = {"fail": False}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        if mode["fail"]:
+            return httpx.Response(503, json={})
+        return httpx.Response(
+            200,
+            json=_player_envelope(season=2026, goals_total=0, assists=None),
+        )
+
+    settings = _live_settings(tmp_path, data_mode="live", active_ttl=60)
+    cache = CacheRepository(settings.db_path)
+    live_client = ApiFootballClient(
+        api_key=settings.get_api_key_value(),
+        max_retries=0,
+        transport=httpx.MockTransport(handler),
+    )
+    service = IngestionService(settings, cache, live_client=live_client, clock=lambda: now_ref[0])
+
+    try:
+        initial = service.ingest_players(league_id=140, season=2026)
+        assert initial.records[0].goals_total == 0
+        assert initial.records[0].assists is None
+
+        now_ref[0] += timedelta(minutes=5)
+        mode["fail"] = True
+        stale = service.ingest_players(league_id=140, season=2026)
+        assert stale.is_stale is True
+        assert stale.records[0].goals_total == 0
+        assert stale.records[0].assists is None
+
+        # TTL = 0 disables expiration completely -> returns fresh cache without calling upstream.
+        no_ttl_settings = _live_settings(tmp_path, data_mode="live", active_ttl=0)
+        no_ttl_service = IngestionService(
+            no_ttl_settings,
+            cache,
+            live_client=live_client,
+            clock=lambda: now_ref[0],
+        )
+        fresh = no_ttl_service.ingest_players(league_id=140, season=2026)
+        assert fresh.is_cached is True
+        assert fresh.is_stale is False
+        assert fresh.cache_status == "fresh"
+    finally:
+        live_client.close()
+        cache.close()
+
+
+def test_resilience_settings_env_parsing_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SCOUTLENS_API_MAX_RETRIES", "5")
+    monkeypatch.setenv("SCOUTLENS_API_RETRY_BASE_DELAY_SECONDS", "0.25")
+    monkeypatch.setenv("SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS", "12.0")
+    monkeypatch.setenv("SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS", "7200")
+    monkeypatch.setenv("SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS", "0")
+
+    loaded = get_settings(use_dotenv=False)
+    assert loaded.api_max_retries == 5
+    assert loaded.api_retry_base_delay_seconds == 0.25
+    assert loaded.api_retry_max_delay_seconds == 12.0
+    assert loaded.cache_ttl_active_season_seconds == 7200
+    assert loaded.cache_ttl_completed_season_seconds == 0
+
+    monkeypatch.setenv("SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS", "0.1")
+    with pytest.raises(ValueError, match="api_retry_max_delay_seconds"):
+        get_settings(use_dotenv=False)

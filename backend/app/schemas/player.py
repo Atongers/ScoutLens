@@ -110,6 +110,7 @@ class ReliabilityMetadata(BaseModel):
     fetched_at: str
     source: DataSourceLiteral
     is_cached: bool
+    is_stale: bool = False
     completeness_ratio: float
     missing_fields: list[str] = Field(default_factory=list)
     validation_warnings: list[str] = Field(default_factory=list)
