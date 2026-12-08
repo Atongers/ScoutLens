@@ -60,6 +60,9 @@ class IngestionService:
                 base_url=settings.api_football_base_url,
                 timeout=settings.request_timeout_seconds,
                 max_pages=settings.max_pages_per_query,
+                max_retries=settings.api_max_retries,
+                retry_base_delay=settings.api_retry_base_delay_seconds,
+                retry_max_delay=settings.api_retry_max_delay_seconds,
             )
 
     @staticmethod

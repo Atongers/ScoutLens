@@ -25,6 +25,11 @@ VERY_SMALL_SAMPLE_MINUTES = 450
 SMALL_SAMPLE_MINUTES = 900
 DEFAULT_RATE_LIMIT_PER_MINUTE = 120
 DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
+DEFAULT_API_MAX_RETRIES = 3
+DEFAULT_API_RETRY_BASE_DELAY_SECONDS = 0.5
+DEFAULT_API_RETRY_MAX_DELAY_SECONDS = 8.0
+DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS = 86400
+DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS = 2592000
 
 DataMode = Literal["auto", "fixture", "live"]
 _VALID_DATA_MODES = frozenset({"auto", "fixture", "live"})
@@ -47,6 +52,11 @@ class Settings(BaseModel):
     small_sample_minutes: int = SMALL_SAMPLE_MINUTES
     request_timeout_seconds: float = 15.0
     max_pages_per_query: int = 20
+    api_max_retries: int = DEFAULT_API_MAX_RETRIES
+    api_retry_base_delay_seconds: float = DEFAULT_API_RETRY_BASE_DELAY_SECONDS
+    api_retry_max_delay_seconds: float = DEFAULT_API_RETRY_MAX_DELAY_SECONDS
+    cache_ttl_active_season_seconds: int = DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS
+    cache_ttl_completed_season_seconds: int = DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS
     rate_limit_enabled: bool = True
     rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
     rate_limit_window_seconds: int = DEFAULT_RATE_LIMIT_WINDOW_SECONDS
@@ -78,11 +88,29 @@ class Settings(BaseModel):
             raise ValueError("Threshold values must be positive integers")
         return value
 
+    @field_validator("api_max_retries", "cache_ttl_active_season_seconds", "cache_ttl_completed_season_seconds")
+    @classmethod
+    def _non_negative_int(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("Retry counts and TTL values must be non-negative integers")
+        return value
+
+    @field_validator("api_retry_base_delay_seconds", "api_retry_max_delay_seconds")
+    @classmethod
+    def _positive_delay(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("Retry delay values must be positive numbers")
+        return value
+
     @model_validator(mode="after")
     def _validate_sample_thresholds(self) -> Settings:
         if self.very_small_sample_minutes >= self.small_sample_minutes:
             raise ValueError(
                 "very_small_sample_minutes must be strictly less than small_sample_minutes"
+            )
+        if self.api_retry_max_delay_seconds < self.api_retry_base_delay_seconds:
+            raise ValueError(
+                "api_retry_max_delay_seconds must be >= api_retry_base_delay_seconds"
             )
         return self
 
@@ -137,6 +165,24 @@ def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
     if raw_value is None or not raw_value.strip():
         return default
     value = int(raw_value.strip())
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+    return value
+
+
+def _parse_non_negative_int(raw_value: str | None, default: int, name: str) -> int:
+    if raw_value is None or not raw_value.strip():
+        return default
+    value = int(raw_value.strip())
+    if value < 0:
+        raise ValueError(f"{name} must be non-negative, got {value}")
+    return value
+
+
+def _parse_positive_float(raw_value: str | None, default: float, name: str) -> float:
+    if raw_value is None or not raw_value.strip():
+        return default
+    value = float(raw_value.strip())
     if value <= 0:
         raise ValueError(f"{name} must be positive, got {value}")
     return value
@@ -241,6 +287,31 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         DEFAULT_RATE_LIMIT_WINDOW_SECONDS,
         "SCOUTLENS_RATE_LIMIT_WINDOW_SECONDS",
     )
+    api_max_retries = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_API_MAX_RETRIES"),
+        DEFAULT_API_MAX_RETRIES,
+        "SCOUTLENS_API_MAX_RETRIES",
+    )
+    api_retry_base_delay_seconds = _parse_positive_float(
+        _resolve_env("SCOUTLENS_API_RETRY_BASE_DELAY_SECONDS"),
+        DEFAULT_API_RETRY_BASE_DELAY_SECONDS,
+        "SCOUTLENS_API_RETRY_BASE_DELAY_SECONDS",
+    )
+    api_retry_max_delay_seconds = _parse_positive_float(
+        _resolve_env("SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS"),
+        DEFAULT_API_RETRY_MAX_DELAY_SECONDS,
+        "SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS",
+    )
+    cache_ttl_active_season_seconds = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS"),
+        DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS,
+        "SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS",
+    )
+    cache_ttl_completed_season_seconds = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS"),
+        DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS,
+        "SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS",
+    )
 
     return Settings(
         api_key=api_key,
@@ -255,6 +326,11 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         rate_limit_enabled=rate_limit_enabled,
         rate_limit_per_minute=rate_limit_per_minute,
         rate_limit_window_seconds=rate_limit_window_seconds,
+        api_max_retries=api_max_retries,
+        api_retry_base_delay_seconds=api_retry_base_delay_seconds,
+        api_retry_max_delay_seconds=api_retry_max_delay_seconds,
+        cache_ttl_active_season_seconds=cache_ttl_active_season_seconds,
+        cache_ttl_completed_season_seconds=cache_ttl_completed_season_seconds,
     )
 
 
