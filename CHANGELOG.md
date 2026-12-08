@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Public API Rate Limiting & Security Headers**: Added configurable per-client-IP in-memory sliding-window rate limiting middleware returning `429` with `Retry-After` / `X-RateLimit-*` headers, plus baseline security response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`) that preserve CORS preflight handling and PNG chart streaming ([#32](https://github.com/Atongers/ScoutLens/issues/32))
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

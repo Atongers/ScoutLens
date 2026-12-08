@@ -23,6 +23,8 @@ DEFAULT_SEASONS: tuple[int, ...] = (2025, 2026)
 
 VERY_SMALL_SAMPLE_MINUTES = 450
 SMALL_SAMPLE_MINUTES = 900
+DEFAULT_RATE_LIMIT_PER_MINUTE = 120
+DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
 
 DataMode = Literal["auto", "fixture", "live"]
 _VALID_DATA_MODES = frozenset({"auto", "fixture", "live"})
@@ -45,6 +47,9 @@ class Settings(BaseModel):
     small_sample_minutes: int = SMALL_SAMPLE_MINUTES
     request_timeout_seconds: float = 15.0
     max_pages_per_query: int = 20
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
+    rate_limit_window_seconds: int = DEFAULT_RATE_LIMIT_WINDOW_SECONDS
     cors_origins: tuple[str, ...] = (
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -61,11 +66,16 @@ class Settings(BaseModel):
             raise ValueError("api_football_base_url must not be empty")
         return cleaned
 
-    @field_validator("very_small_sample_minutes", "small_sample_minutes")
+    @field_validator(
+        "very_small_sample_minutes",
+        "small_sample_minutes",
+        "rate_limit_per_minute",
+        "rate_limit_window_seconds",
+    )
     @classmethod
     def _positive_threshold(cls, value: int) -> int:
         if value <= 0:
-            raise ValueError("Sample minute thresholds must be positive integers")
+            raise ValueError("Threshold values must be positive integers")
         return value
 
     @model_validator(mode="after")
@@ -130,6 +140,17 @@ def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
     if value <= 0:
         raise ValueError(f"{name} must be positive, got {value}")
     return value
+
+
+def _parse_bool(raw_value: str | None, default: bool, name: str) -> bool:
+    if raw_value is None or not raw_value.strip():
+        return default
+    normalized = raw_value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean value, got {raw_value!r}")
 
 
 def _resolve_path(raw_value: str | None, default: Path) -> Path:
@@ -205,6 +226,21 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         SMALL_SAMPLE_MINUTES,
         "SCOUTLENS_SMALL_SAMPLE_MINUTES",
     )
+    rate_limit_enabled = _parse_bool(
+        _resolve_env("SCOUTLENS_RATE_LIMIT_ENABLED"),
+        True,
+        "SCOUTLENS_RATE_LIMIT_ENABLED",
+    )
+    rate_limit_per_minute = _parse_positive_int(
+        _resolve_env("SCOUTLENS_RATE_LIMIT_PER_MINUTE"),
+        DEFAULT_RATE_LIMIT_PER_MINUTE,
+        "SCOUTLENS_RATE_LIMIT_PER_MINUTE",
+    )
+    rate_limit_window_seconds = _parse_positive_int(
+        _resolve_env("SCOUTLENS_RATE_LIMIT_WINDOW_SECONDS"),
+        DEFAULT_RATE_LIMIT_WINDOW_SECONDS,
+        "SCOUTLENS_RATE_LIMIT_WINDOW_SECONDS",
+    )
 
     return Settings(
         api_key=api_key,
@@ -216,6 +252,9 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         default_seasons=default_seasons,
         very_small_sample_minutes=very_small_minutes,
         small_sample_minutes=small_minutes,
+        rate_limit_enabled=rate_limit_enabled,
+        rate_limit_per_minute=rate_limit_per_minute,
+        rate_limit_window_seconds=rate_limit_window_seconds,
     )
 
 
