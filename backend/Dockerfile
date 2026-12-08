@@ -9,16 +9,10 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 WORKDIR /build
 
 COPY backend/pyproject.toml ./
-COPY backend/app ./app
 
 RUN python -m venv "$VIRTUAL_ENV" \
     && pip install --upgrade pip \
-    && pip install --no-deps -e . --no-build-isolation 2>/dev/null || true
-
-# Install full runtime dependencies cleanly into /opt/venv
-COPY backend/pyproject.toml /tmp/pyproject.toml
-RUN python -c "import tomllib, subprocess, sys; data = tomllib.load(open('/tmp/pyproject.toml', 'rb')); deps = data['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *deps])" \
-    && pip install --no-deps .
+    && python -c "import tomllib, subprocess, sys; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *deps])"
 
 FROM python:3.12-slim AS runtime
 

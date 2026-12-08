@@ -1,5 +1,6 @@
 .git/
 .github/
+.agents/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -7,12 +8,11 @@
 .env
 .env.*
 !.env.example
+*.pem
+*.key
 
 *.db
-*.sqlite
-*.sqlite-journal
-*.sqlite-wal
-*.sqlite-shm
+*.sqlite*
 backend/data/
 backend/.venv/
 .venv/
@@ -20,5 +20,5 @@ backend/.venv/
 **/*.pyc
 **/*.egg-info/
 
-frontend/node_modules/
+**/node_modules/
 frontend/dist/

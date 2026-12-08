@@ -5,10 +5,10 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       SCOUTLENS_DATA_MODE: ${SCOUTLENS_DATA_MODE:-fixture}
-      SCOUTLENS_DB_PATH: ${SCOUTLENS_DB_PATH:-/app/backend/data/scoutlens.db}
+      SCOUTLENS_DB_PATH: /app/backend/data/scoutlens.db
       SCOUTLENS_DEFAULT_LEAGUE_ID: ${SCOUTLENS_DEFAULT_LEAGUE_ID:-140}
       SCOUTLENS_DEFAULT_SEASONS: ${SCOUTLENS_DEFAULT_SEASONS:-2025,2026}
-      API_KEY: ""
+      API_KEY: ${API_KEY:-}
     volumes:
       - scoutlens_sqlite_data:/app/backend/data
     ports:
@@ -33,7 +33,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-scoutlens}
       POSTGRES_USER: ${POSTGRES_USER:-scoutlens}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scoutlens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     volumes:
       - scoutlens_pg_data:/var/lib/postgresql/data
     ports:
