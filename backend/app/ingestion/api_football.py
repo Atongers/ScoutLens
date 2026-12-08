@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+import random
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -22,6 +28,7 @@ class ApiFootballClient:
     """HTTP client for API-Football v3 (https://v3.football.api-sports.io)."""
 
     DEFAULT_BASE_URL = "https://v3.football.api-sports.io"
+    _MAX_RETRY_AFTER_SECONDS = 60.0
 
     def __init__(
         self,
@@ -29,6 +36,11 @@ class ApiFootballClient:
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 15.0,
         max_pages: int = 10,
+        max_retries: int = 3,
+        retry_base_delay: float = 0.5,
+        retry_max_delay: float = 8.0,
+        sleep_fn: Callable[[float], None] | None = None,
+        jitter_fn: Callable[[float, float], float] | None = None,
         transport: httpx.BaseTransport | None = None,
         client: httpx.Client | None = None,
     ) -> None:
@@ -36,6 +48,11 @@ class ApiFootballClient:
         self.base_url = base_url.strip().rstrip("/") or self.DEFAULT_BASE_URL
         self.timeout = timeout
         self.max_pages = max(1, max_pages)
+        self.max_retries = max(0, max_retries)
+        self.retry_base_delay = max(0.01, float(retry_base_delay))
+        self.retry_max_delay = max(self.retry_base_delay, float(retry_max_delay))
+        self._sleep = sleep_fn or time.sleep
+        self._jitter = jitter_fn or random.uniform
         self._owns_client = client is None
         self._client = (
             client
@@ -188,7 +205,36 @@ class ApiFootballClient:
                     return None
         return None
 
-    def _request(
+    @classmethod
+    def _parse_retry_after(cls, headers: httpx.Headers) -> float | None:
+        raw = headers.get("retry-after")
+        if raw is None or not raw.strip():
+            return None
+        cleaned = raw.strip()
+        try:
+            seconds = float(cleaned)
+        except ValueError:
+            try:
+                parsed_dt = parsedate_to_datetime(cleaned)
+            except (TypeError, ValueError):
+                return None
+            if parsed_dt.tzinfo is None:
+                parsed_dt = parsed_dt.replace(tzinfo=UTC)
+            seconds = (parsed_dt - datetime.now(UTC)).total_seconds()
+        if seconds <= 0:
+            return None
+        return min(seconds, cls._MAX_RETRY_AFTER_SECONDS)
+
+    def _compute_retry_delay(self, attempt: int, retry_after: float | None = None) -> float:
+        """Compute bounded exponential backoff with jitter, respecting Retry-After."""
+        exp_delay = min(self.retry_max_delay, self.retry_base_delay * (2**attempt))
+        jitter = float(self._jitter(0.0, exp_delay * 0.5))
+        backoff = min(self.retry_max_delay, exp_delay + max(0.0, jitter))
+        if retry_after is not None:
+            return min(self._MAX_RETRY_AFTER_SECONDS, max(backoff, retry_after))
+        return backoff
+
+    def _request_once(
         self,
         endpoint: str,
         params: dict[str, Any] | None = None,
@@ -216,11 +262,14 @@ class ApiFootballClient:
                 endpoint=endpoint,
             )
         if status == 429:
-            raise ProviderRateLimitError(
+            retry_after = self._parse_retry_after(response.headers)
+            exc = ProviderRateLimitError(
                 self._safe_message(f"HTTP 429 rate limit exceeded on {endpoint}"),
                 source="api-football",
                 endpoint=endpoint,
             )
+            exc._retry_after = retry_after  # type: ignore[attr-defined]
+            raise exc
         if status in (400, 404, 422):
             raise ProviderQueryError(
                 self._safe_message(f"HTTP {status} invalid query on {endpoint}"),
@@ -234,7 +283,7 @@ class ApiFootballClient:
                 endpoint=endpoint,
             )
         if status >= 400:
-            raise ProviderTransportError(
+            raise ProviderQueryError(
                 self._safe_message(f"HTTP {status} unexpected client error on {endpoint}"),
                 source="api-football",
                 endpoint=endpoint,
@@ -243,7 +292,7 @@ class ApiFootballClient:
         try:
             payload = response.json()
         except ValueError as exc:
-            raise ProviderTransportError(
+            raise ProviderQueryError(
                 self._safe_message(f"Invalid JSON returned by {endpoint}: {exc}"),
                 source="api-football",
                 endpoint=endpoint,
@@ -259,6 +308,32 @@ class ApiFootballClient:
         self._classify_api_errors(payload.get("errors"), endpoint, self._api_key)
         rate_limit_remaining = self._extract_rate_limit_remaining(response.headers)
         return payload, rate_limit_remaining
+
+    def _request(
+        self,
+        endpoint: str,
+        params: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], int | None]:
+        """Execute a GET request with bounded retries on transient transport/5xx/429 failures."""
+        logger = logging.getLogger(__name__)
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._request_once(endpoint, params=params)
+            except (ProviderTransportError, ProviderRateLimitError) as exc:
+                if attempt >= self.max_retries:
+                    raise
+                retry_after = getattr(exc, "_retry_after", None)
+                delay = self._compute_retry_delay(attempt, retry_after=retry_after)
+                logger.warning(
+                    "Transient API-Football failure on %s (attempt %d/%d): %s; retrying in %.2fs",
+                    endpoint,
+                    attempt + 1,
+                    self.max_retries + 1,
+                    self._safe_message(str(exc)),
+                    delay,
+                )
+                self._sleep(delay)
+        raise AssertionError("Unreachable retry exit")
 
     def fetch_leagues(
         self,
