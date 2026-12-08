@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
@@ -40,8 +39,6 @@ from app.services.scout_service import (
 
 router = APIRouter(prefix="/api", tags=["scoutlens"])
 
-_T = TypeVar("_T")
-
 
 def get_scout_service(request: Request) -> ScoutService:
     """Resolve the application-scoped ScoutService from FastAPI state."""
@@ -51,7 +48,7 @@ def get_scout_service(request: Request) -> ScoutService:
     return service
 
 
-def _execute_service_call(service: ScoutService, fn: Callable[[], _T]) -> _T:
+def _execute_service_call[T](service: ScoutService, fn: Callable[[], T]) -> T:
     """Translate domain and ingestion exceptions into clean, secret-safe HTTP errors."""
     secret = service.settings.get_api_key_value()
     try:

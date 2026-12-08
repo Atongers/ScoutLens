@@ -464,7 +464,7 @@ def _render_bars(
         ax.barh(y_pos, pcts, height=0.62, color=colors, edgecolor=_BG_DARK, linewidth=0.8, zorder=3)
         ax.axvline(50.0, color="#CBD5E1", linestyle="--", linewidth=1.1, alpha=0.7, zorder=2)
 
-        for idx, (metric, pct) in enumerate(zip(ordered, pcts)):
+        for idx, (metric, pct) in enumerate(zip(ordered, pcts, strict=True)):
             ax.text(
                 min(pct + 1.8, 102.0),
                 idx,
