@@ -1,8 +1,8 @@
 {
   "name": "scoutlens-frontend",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "ScoutLens v0.1 MVP — Open-source Football Player Intelligence Platform (Phases 0-2)",
+  "description": "ScoutLens — Open-source Football Player Intelligence Platform",
   "type": "module",
   "scripts": {
     "dev": "vite",

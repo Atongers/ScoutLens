@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Added
 - **GitHub Actions CI & Ruff Linting**: Added multi-job offline CI workflow (`.github/workflows/ci.yml` covering `backend-checks`, `frontend-checks`, and `e2e-checks`), added `ruff>=0.9.0` lint configuration in `backend/pyproject.toml`, and guarded local-only `.agents/` E2E checks on clean clones ([#30](https://github.com/Atongers/ScoutLens/issues/30), [#38](https://github.com/Atongers/ScoutLens/pull/38)).
 - **Structured Logging, `X-Request-ID` Tracing & `/api/health` Observability**: Added configurable JSON/text logging (`SCOUTLENS_LOG_LEVEL`, `SCOUTLENS_LOG_FORMAT`) with strict secret redaction for `API_KEY`, `API_FOOTBALL_KEY`, `DATABASE_URL`, and `x-apisports-key` across messages and tracebacks; pure-ASGI `RequestTracingMiddleware` propagating `X-Request-ID` and logging request latency; dynamic app version resolution (`0.4.0`) from `backend/pyproject.toml`; and non-sensitive `/api/health` observability counters (`storage_backend`, `cache_hits`, `cache_misses`, `stale_hits`, `latest_ingestion_at`, `seasons_freshness`) ([#31](https://github.com/Atongers/ScoutLens/issues/31), [#42](https://github.com/Atongers/ScoutLens/pull/42)).
@@ -67,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved active button, category pill, and selected player card text contrast on hover.
 - Ensured chart cards reset loading/error states when switching between players at the same club and season.
 
-[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Atongers/ScoutLens/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Atongers/ScoutLens/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Atongers/ScoutLens/compare/v0.1.0...v0.1.1

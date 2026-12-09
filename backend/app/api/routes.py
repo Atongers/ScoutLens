@@ -1,4 +1,4 @@
-"""FastAPI REST endpoints for ScoutLens v0.1 MVP."""
+"""FastAPI REST endpoints for ScoutLens."""
 
 from __future__ import annotations
 
