@@ -31,6 +31,12 @@ DEFAULT_API_RETRY_MAX_DELAY_SECONDS = 8.0
 DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS = 86400
 DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS = 2592000
 
+LogFormat = Literal["json", "text"]
+DEFAULT_LOG_LEVEL = "INFO"
+DEFAULT_LOG_FORMAT: LogFormat = "json"
+_VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+_VALID_LOG_FORMATS = frozenset({"json", "text"})
+
 DataMode = Literal["auto", "fixture", "live"]
 _VALID_DATA_MODES = frozenset({"auto", "fixture", "live"})
 
@@ -61,6 +67,8 @@ class Settings(BaseModel):
     rate_limit_enabled: bool = True
     rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
     rate_limit_window_seconds: int = DEFAULT_RATE_LIMIT_WINDOW_SECONDS
+    log_level: str = DEFAULT_LOG_LEVEL
+    log_format: LogFormat = DEFAULT_LOG_FORMAT
     cors_origins: tuple[str, ...] = (
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -102,6 +110,26 @@ class Settings(BaseModel):
         if value <= 0:
             raise ValueError("Retry delay values must be positive numbers")
         return value
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if normalized not in _VALID_LOG_LEVELS:
+            raise ValueError(
+                f"Invalid log_level={value!r}; expected one of {sorted(_VALID_LOG_LEVELS)}"
+            )
+        return normalized
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def _validate_log_format(cls, value: str) -> str:
+        normalized = str(value).strip().lower()
+        if normalized not in _VALID_LOG_FORMATS:
+            raise ValueError(
+                f"Invalid log_format={value!r}; expected one of {sorted(_VALID_LOG_FORMATS)}"
+            )
+        return normalized
 
     @model_validator(mode="after")
     def _validate_sample_thresholds(self) -> Settings:
@@ -329,6 +357,13 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS,
         "SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS",
     )
+    log_level = (_resolve_env("SCOUTLENS_LOG_LEVEL") or DEFAULT_LOG_LEVEL).strip().upper()
+    log_format_raw = (_resolve_env("SCOUTLENS_LOG_FORMAT") or DEFAULT_LOG_FORMAT).strip().lower()
+    if log_format_raw not in _VALID_LOG_FORMATS:
+        raise ValueError(
+            f"Invalid SCOUTLENS_LOG_FORMAT={log_format_raw!r}; expected one of {sorted(_VALID_LOG_FORMATS)}"
+        )
+    log_format: LogFormat = log_format_raw  # type: ignore[assignment]
 
     return Settings(
         api_key=api_key,
@@ -349,6 +384,8 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         api_retry_max_delay_seconds=api_retry_max_delay_seconds,
         cache_ttl_active_season_seconds=cache_ttl_active_season_seconds,
         cache_ttl_completed_season_seconds=cache_ttl_completed_season_seconds,
+        log_level=log_level,
+        log_format=log_format,
     )
 
 
