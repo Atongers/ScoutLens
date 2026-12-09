@@ -27,11 +27,19 @@ def test_health_competitions_and_seasons(tmp_path: Path) -> None:
     with TestClient(app) as client:
         health = client.get("/api/health")
         assert health.status_code == 200
-        assert health.json() == {
-            "status": "ok",
-            "mode": "fixture",
-            "cache_ready": True,
-        }
+        health_payload = health.json()
+        assert health_payload["status"] == "ok"
+        assert health_payload["mode"] == "fixture"
+        assert health_payload["cache_ready"] is True
+        assert health_payload["version"] == "0.4.0"
+        obs = health_payload["observability"]
+        assert obs["storage_backend"] == "sqlite"
+        assert isinstance(obs["cache_hits"], int)
+        assert isinstance(obs["cache_misses"], int)
+        assert isinstance(obs["stale_hits"], int)
+        assert isinstance(obs["latest_ingestion_at"], str) and obs["latest_ingestion_at"]
+        assert set(obs["seasons_freshness"].keys()) == {"2025", "2026"}
+        assert all(obs["seasons_freshness"][yr] for yr in ("2025", "2026"))
 
         comps = client.get("/api/competitions")
         assert comps.status_code == 200
