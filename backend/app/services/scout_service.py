@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from datetime import UTC, datetime
 from typing import Any
 
 from app.analytics.hidden_gem import (
@@ -33,6 +34,7 @@ from app.schemas.api import (
     ClusterArchetype,
     ClusterValidationSummary,
     CompetitionInfo,
+    HealthObservability,
     HealthResponse,
     HiddenGemAssessment,
     HiddenGemComponent,
@@ -55,6 +57,7 @@ from app.schemas.provider import DataSourceLiteral
 from app.storage.protocol import CacheRepositoryProtocol
 from app.storage.repository import compute_params_hash
 from app.validation.pipeline import build_reliability_metadata
+from app.version import get_app_version
 from app.viz import PlayerAnalyticsBundle, SeasonTrendPoint
 
 logger = logging.getLogger(__name__)
@@ -166,6 +169,7 @@ class ScoutService:
         """Ensure full-season cohort data is cached, respecting live TTL & stale fallback."""
         with self._warm_lock:
             if not self._uses_live_provider() and self._has_full_season_snapshot(league_id, season):
+                self.ingestion.record_cache_hit(stale=False)
                 return True, "sqlite-cache", False, []
 
             result = self.ingestion.ensure_season_cached(
@@ -188,7 +192,10 @@ class ScoutService:
         params_hash = compute_params_hash(params)
         cached = self.cache.get_raw_snapshot("/leagues", params_hash)
         if cached is not None:
+            self.ingestion.record_cache_hit(stale=False)
             return cached.payload
+
+        self.ingestion.record_cache_miss()
 
         response: ProviderResponse
         mode = self.settings.data_mode
@@ -279,12 +286,69 @@ class ScoutService:
             seasons=summaries,
         )
 
+    @staticmethod
+    def _parse_iso_utc(raw: str | None) -> datetime | None:
+        if not raw or not raw.strip():
+            return None
+        cleaned = raw.strip()
+        if cleaned.endswith("Z"):
+            cleaned = f"{cleaned[:-1]}+00:00"
+        try:
+            parsed = datetime.fromisoformat(cleaned)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+
     def get_health(self) -> HealthResponse:
-        """Return API health status, active mode, and SQLite readiness."""
+        """Return API health status, dynamic version, and non-sensitive cache observability."""
+        cache_ready = self.cache.is_ready()
+        seasons_freshness: dict[str, str | None] = {}
+        latest_ingestion_at: str | None = None
+        latest_dt: datetime | None = None
+
+        if cache_ready:
+            league_id = self.settings.default_league_id
+            for season in sorted(self.settings.default_seasons):
+                latest_run = self.cache.get_latest_ingestion_run(league_id, season)
+                timestamp: str | None = None
+                if latest_run is not None:
+                    raw_finished = latest_run.get("finished_at")
+                    raw_started = latest_run.get("started_at")
+                    timestamp = (
+                        str(raw_finished)
+                        if raw_finished
+                        else (str(raw_started) if raw_started else None)
+                    )
+                if timestamp is None:
+                    snapshot_hash = compute_params_hash({"league": int(league_id), "season": int(season)})
+                    snapshot = self.cache.get_raw_snapshot("/players", snapshot_hash)
+                    if snapshot is not None:
+                        timestamp = snapshot.fetched_at
+
+                seasons_freshness[str(season)] = timestamp
+                parsed = self._parse_iso_utc(timestamp)
+                if timestamp is not None and (
+                    latest_dt is None or (parsed is not None and parsed > latest_dt)
+                ):
+                    latest_dt = parsed
+                    latest_ingestion_at = timestamp
+
+        cache_metrics = self.ingestion.get_cache_metrics()
         return HealthResponse(
             status="ok",
             mode=self.settings.data_mode,
-            cache_ready=self.cache.is_ready(),
+            cache_ready=cache_ready,
+            version=get_app_version(),
+            observability=HealthObservability(
+                storage_backend=self.cache.backend_name,
+                cache_hits=cache_metrics["cache_hits"],
+                cache_misses=cache_metrics["cache_misses"],
+                stale_hits=cache_metrics["stale_hits"],
+                latest_ingestion_at=latest_ingestion_at,
+                seasons_freshness=seasons_freshness,
+            ),
         )
 
     def get_competitions(self) -> list[CompetitionInfo]:

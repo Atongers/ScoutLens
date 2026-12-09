@@ -15,12 +15,25 @@ HiddenGemConfidence = Literal["high", "medium", "low", "unavailable"]
 ScalerKind = Literal["standard", "robust"]
 
 
+class HealthObservability(BaseModel):
+    """Non-sensitive operational observability metadata reported by /api/health."""
+
+    storage_backend: str
+    cache_hits: int = 0
+    cache_misses: int = 0
+    stale_hits: int = 0
+    latest_ingestion_at: str | None = None
+    seasons_freshness: dict[str, str | None] = Field(default_factory=dict)
+
+
 class HealthResponse(BaseModel):
     """Health check response."""
 
     status: Literal["ok"] = "ok"
     mode: Literal["fixture", "live", "auto"]
     cache_ready: bool
+    version: str
+    observability: HealthObservability
 
 
 class SeasonSummary(BaseModel):

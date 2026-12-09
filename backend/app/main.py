@@ -11,14 +11,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router as api_router
 from app.config import Settings, get_settings
 from app.ingestion.service import IngestionService
-from app.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
+from app.middleware import (
+    RateLimitMiddleware,
+    RequestTracingMiddleware,
+    SecurityHeadersMiddleware,
+)
+from app.observability import configure_logging
 from app.services.scout_service import ScoutService
 from app.storage.factory import create_cache_repository
+from app.version import get_app_version
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the ScoutLens FastAPI application."""
     resolved_settings = settings or get_settings()
+    configure_logging(resolved_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -41,8 +48,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="ScoutLens API",
-        version="0.1.0",
-        description="Football Player Intelligence Platform (v0.1 MVP, Phases 0-2).",
+        version=get_app_version(),
+        description="Football Player Intelligence Platform API.",
         lifespan=lifespan,
     )
 
@@ -66,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "OPTIONS"],
         allow_headers=["*"],
     )
+    # Register RequestTracingMiddleware last so it sits outermost around CORS and rate limits.
+    app.add_middleware(RequestTracingMiddleware)
 
     app.include_router(api_router)
     return app

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -60,6 +61,10 @@ class IngestionService:
         self.cache = cache
         self.fixture_provider = fixture_provider or LocalFixtureProvider(settings.fixtures_dir)
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._metrics_lock = threading.Lock()
+        self._cache_hits = 0
+        self._cache_misses = 0
+        self._stale_hits = 0
         self.live_client = live_client
         if self.live_client is None and settings.has_api_key:
             self.live_client = ApiFootballClient(
@@ -71,6 +76,28 @@ class IngestionService:
                 retry_base_delay=settings.api_retry_base_delay_seconds,
                 retry_max_delay=settings.api_retry_max_delay_seconds,
             )
+
+    def record_cache_hit(self, *, stale: bool = False) -> None:
+        """Record a fresh or stale cache hit thread-safely."""
+        with self._metrics_lock:
+            if stale:
+                self._stale_hits += 1
+            else:
+                self._cache_hits += 1
+
+    def record_cache_miss(self) -> None:
+        """Record a cache miss triggering provider fetch thread-safely."""
+        with self._metrics_lock:
+            self._cache_misses += 1
+
+    def get_cache_metrics(self) -> dict[str, int]:
+        """Return a snapshot of in-process cache hit/miss counters."""
+        with self._metrics_lock:
+            return {
+                "cache_hits": self._cache_hits,
+                "cache_misses": self._cache_misses,
+                "stale_hits": self._stale_hits,
+            }
 
     @staticmethod
     def _canonical_players_params(
@@ -330,6 +357,7 @@ class IngestionService:
         stale_candidate: RawSnapshot | None = None
         if cached_snapshot is not None:
             if not force_refresh and not self._is_snapshot_expired(cached_snapshot, season):
+                self.record_cache_hit(stale=False)
                 records = self._materialize_snapshot_records(
                     cached_snapshot,
                     league_id=league_id,
@@ -349,6 +377,7 @@ class IngestionService:
                 )
             stale_candidate = cached_snapshot
 
+        self.record_cache_miss()
         run_id = str(uuid.uuid4())
         started_at = utc_now_iso()
         secret = self.settings.get_api_key_value()
@@ -366,6 +395,7 @@ class IngestionService:
             if stale_candidate is not None and isinstance(
                 exc, (ProviderRateLimitError, ProviderTransportError)
             ):
+                self.record_cache_hit(stale=True)
                 warning_msg = f"stale_cache_fallback:{type(exc).__name__}"
                 logger.warning(
                     "Live refresh failed for league=%s season=%s (%s); serving stale cache from %s.",
