@@ -27,6 +27,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
+COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/app ./app
 COPY backend/fixtures ./fixtures
 

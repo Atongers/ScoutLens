@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scoutlens-backend"
-version = "0.1.0"
+version = "0.4.0"
 description = "ScoutLens v0.1 MVP backend: API-Football ingestion, SQLite cache, validation, analytics, and mplsoccer visualizations"
 requires-python = ">=3.12"
 license = { text = "MIT" }
