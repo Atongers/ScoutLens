@@ -1,6 +1,6 @@
 # ScoutLens System Architecture
 
-This document describes the monorepo architecture, end-to-end data flow, SQLite storage schema, and headless `mplsoccer` rendering safeguards in ScoutLens.
+This document describes the monorepo architecture, end-to-end data flow, ASGI middleware & observability pipeline, storage abstraction (SQLite WAL & optional PostgreSQL), and headless `mplsoccer` rendering safeguards in ScoutLens.
 
 ---
 
@@ -8,25 +8,30 @@ This document describes the monorepo architecture, end-to-end data flow, SQLite 
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript UI (Vite :5173)"] -->|"HTTP GET /api/*"| API["FastAPI Routes (backend/app/api/routes.py)"]
+    UI["React + TypeScript UI (Vite :5173 / Nginx :8080)"] -->|"HTTP GET /api/*"| MW["ASGI Middleware (RequestTracing -> CORS -> SecurityHeaders -> RateLimit)"]
+    MW --> API["FastAPI Routes (backend/app/api/routes.py)"]
     API --> SVC["ScoutService (services/scout_service.py)"]
-    SVC --> CACHE["SQLite CacheRepository (storage/repository.py)"]
-    SVC --> ING["IngestionService (ingestion/service.py)"]
+    SVC --> OBS["Observability & Secret-Redacting Logs (observability/)"]
+    SVC --> CACHE["CacheRepositoryProtocol (SQLite WAL / Postgres via factory.py)"]
+    SVC --> ING["IngestionService (retry/TTL/stale fallback)"]
     ING -->|"fixture / fallback"| FIX["LocalFixtureProvider (backend/fixtures/)"]
     ING -->|"live / auto"| LIVE["ApiFootballClient (v3.football.api-sports.io)"]
     ING --> VAL["Validation & Normalizer (validation/)"]
     VAL --> CACHE
-    CACHE --> ANA["Clean-Room Analytics (Pandas + NumPy)"]
+    CACHE --> ANA["Clean-Room Analytics & Hidden Gem (analytics/)"]
+    CACHE --> ML["Cosine Similarity & K-Means Archetypes (ml/)"]
     ANA --> VIZ["Headless mplsoccer Charts (viz/charts.py)"]
     ANA --> API
+    ML --> API
     VIZ -->|"image/png"| API
 ```
 
-### Cache-First Request Lifecycle
-1. On startup (`backend/app/main.py` lifespan), `CacheRepository.initialize()` ensures all SQLite tables and indexes exist. In offline `fixture` or keyless `auto` mode, `ScoutService.warm_default_seasons()` pre-loads La Liga `2025` and `2026` fixtures into SQLite.
-2. Incoming search or profile requests check `raw_snapshots` and `player_season_stats` first. Repeated lookups serve directly from SQLite (`is_cached: true`, `source: "sqlite-cache"`) without calling API-Football again.
-3. On a cache miss, `IngestionService` fetches raw JSON, stores the immutable snapshot in `raw_snapshots`, runs `validate_and_normalize_response()`, upserts normalized rows into `player_season_stats`, and logs an audit entry in `ingestion_runs`.
-4. `ScoutService` loads the player's `(league_id, season, position_group)` peer cohort from SQLite, computes per-90 & mid-rank percentiles via `analyze_player_against_cohort()`, builds `ReliabilityMetadata`, and returns typed JSON or rendered PNG bytes.
+### Cache-First & Resilient Request Lifecycle
+1. On startup (`backend/app/main.py` lifespan), `configure_logging()` sets up secret-redacting structured logging (`json` or `text`), `create_cache_repository()` instantiates either `SQLiteCacheRepository` (WAL mode) or `PostgresCacheRepository`, `initialize()` creates schema tables/indexes idempotently, and `ScoutService.warm_default_seasons()` pre-loads La Liga `2025` and `2026` fixtures in offline/keyless modes.
+2. Incoming HTTP traffic passes through the pure-ASGI middleware chain: `RequestTracingMiddleware` assigns/propagates `X-Request-ID` and logs latency (`app.http`), `CORSMiddleware` handles preflight `OPTIONS`, `SecurityHeadersMiddleware` injects hardening headers (`nosniff`, `DENY`, `strict-origin-when-cross-origin`), and `RateLimitMiddleware` enforces sliding-window IP limits without buffering responses or blocking preflight.
+3. Search and profile lookups check cached snapshots and materialized player-season stats first. Repeated hits serve from cache (`is_cached: true`, `source: "sqlite-cache"`) and increment in-process observability hit counters exposed on `GET /api/health`.
+4. In `live`/`auto` mode, `IngestionService` evaluates differentiated season cache TTL (`86400s` active season, `2592000s` completed seasons). When a cached snapshot expires, `ApiFootballClient` attempts a bounded retry/backoff refresh (`429` / `5xx` / transport errors). If upstream refresh fails with rate-limit or transport errors and a prior snapshot exists, `IngestionService` serves stale cache (`is_stale: true`, `stale_cache_fallback:<ErrorType>`) rather than failing the request.
+5. `ScoutService` loads the player's `(league_id, season, position_group)` cohort, computes per-90 & mid-rank percentiles (`analytics/`), Hidden Gem Score v0.1 (`analytics/hidden_gem.py`), optional Cosine/KNN similarity & K-Means archetypes (`ml/`), `ReliabilityMetadata`, and returns typed JSON or rendered PNG bytes.
 
 ---
 
@@ -34,28 +39,36 @@ flowchart LR
 
 | Layer | Module(s) | Responsibility |
 | :--- | :--- | :--- |
-| **Entrypoint** | `main.py` | FastAPI `create_app()` factory, lifespan resource setup/teardown, and CORS configuration (`:5173`, `:3000`, `:4173`) |
-| **Configuration** | `config.py` | Pydantic `Settings` for `SCOUTLENS_DATA_MODE`, `API_KEY` (SecretStr), `DB_PATH`, default competition/seasons, and sample-tier thresholds |
-| **Contracts** | `schemas/` (`player.py`, `api.py`, `provider.py`) | Pydantic v2 models for normalized player records, reliability metadata, and REST request/response payloads |
-| **Ingestion** | `ingestion/` (`base.py`, `api_football.py`, `local_fixture.py`, `service.py`, `exceptions.py`) | `FootballDataProvider` protocol, HTTPX API-Football v3 client, local fixture reader, cache-first orchestration, and secret redaction |
-| **Storage** | `storage/` (`schema.py`, `repository.py`) | Thread-safe SQLite `CacheRepository` with parameterized queries, deterministic `params_hash`, and cohort/search queries |
+| **Entrypoint & Version** | `main.py`, `version.py` | FastAPI `create_app()` factory, dynamic version lookup from `pyproject.toml`, lifespan setup/teardown, and middleware ordering |
+| **Configuration** | `config.py` | Pydantic `Settings` with `SecretStr` redaction (`API_KEY`, `DATABASE_URL`), retry/TTL knobs, rate-limit settings, and logging config |
+| **Middleware** | `middleware/` (`request_tracing.py`, `security_headers.py`, `rate_limit.py`) | Pure-ASGI `X-Request-ID` tracing, baseline HTTP security headers, and per-IP sliding-window `429` rate limiting |
+| **Observability** | `observability/` (`context.py`, `logging.py`) | Request ID `ContextVar`, `SecretRedactingFilter`, and single-line JSON/text log formatters |
+| **Contracts** | `schemas/` (`player.py`, `api.py`, `provider.py`) | Pydantic v2 models for player records, reliability metadata, Hidden Gem, ML similarity/clustering, and `/api/health` observability |
+| **Ingestion** | `ingestion/` (`base.py`, `api_football.py`, `local_fixture.py`, `service.py`, `exceptions.py`) | `FootballDataProvider` protocol, bounded retry/backoff API-Football v3 client, local fixture reader, TTL & stale-cache fallback coordinator, and cache hit/miss metrics |
+| **Storage** | `storage/` (`protocol.py`, `factory.py`, `schema.py`, `repository.py`, `postgres.py`) | Backend-agnostic `CacheRepositoryProtocol`, factory selector, SQLite WAL repository, and optional PostgreSQL adapter (`psycopg[binary]`) |
 | **Validation** | `validation/` (`normalizer.py`, `rules.py`, `pipeline.py`) | Type-safe parsing (`0` vs `None`), API-Football quirk normalization, consistency checks, grain deduplication, and `ReliabilityMetadata` assembly |
-| **Analytics** | `analytics/` (`metrics.py`, `per90.py`, `percentiles.py`) | Role metric catalog, pure Python/Pandas per-90 computation, and NumPy mid-rank percentile engine |
+| **Analytics & Scoring** | `analytics/` (`metrics.py`, `per90.py`, `percentiles.py`, `hidden_gem.py`) | Role metric catalog, pure Python/Pandas per-90 engine, NumPy mid-rank percentiles, and rule-based Hidden Gem Score v0.1 + sensitivity checks |
+| **ML Engine** | `ml/` (`features.py`, `similarity.py`, `clustering.py`) | Cohort feature scaling (`StandardScaler` / `RobustScaler`), Cosine/KNN similarity matching, and K-Means archetype clustering + validation |
 | **Visualization** | `viz/charts.py` | Headless `mplsoccer` PNG chart generators (`pizza`, `radar`, `trend`, `bars`) |
-| **Services** | `services/scout_service.py` | Coordinates cache, ingestion, analytics, multi-season trend assembly, and chart rendering |
+| **Services** | `services/scout_service.py` | Coordinates cache, ingestion, analytics, ML endpoints, `/api/health` observability, multi-season trends, and chart rendering |
 | **REST API** | `api/routes.py` | FastAPI endpoints under `/api/*` and domain/provider exception-to-HTTP error translation |
 
 ---
 
-## 3. SQLite Storage Schema (`backend/app/storage/schema.py`)
+## 3. Storage Architecture (`backend/app/storage/`)
 
-ScoutLens persists three tables in a local SQLite database (default `backend/data/scoutlens.db`):
+`CacheRepositoryProtocol` defines a uniform persistence contract implemented by both `SQLiteCacheRepository` (aliased as `CacheRepository`, default) and optional `PostgresCacheRepository`:
+
+- **SQLite Hardening (`repository.py`)**: On disk databases enable `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, `PRAGMA busy_timeout = 5000`, and `PRAGMA foreign_keys = ON`.
+- **Optional PostgreSQL (`postgres.py`, `factory.py`)**: Selected automatically when `DATABASE_URL` is configured (requires installing `.[postgres]`, `psycopg[binary]>=3.2.0`), preserving identical schema constraints and `NULL` vs `0` semantics.
+
+### Core Cache Tables (`schema.py`)
 
 | Table | Unique Key / Constraint | Indexes | Purpose |
 | :--- | :--- | :--- | :--- |
-| `raw_snapshots` | `UNIQUE (endpoint, params_hash)` | `idx_raw_snapshots_lookup (endpoint, params_hash)` | Stores raw provider JSON payloads with `source` and `fetched_at` so transformations can be replayed without re-fetching |
+| `raw_snapshots` | `UNIQUE (endpoint, params_hash)` | `idx_raw_snapshots_lookup (endpoint, params_hash)` | Stores raw provider JSON payloads with `source` and `fetched_at` so transformations replay deterministically and stale-cache fallback remains possible |
 | `player_season_stats` | `UNIQUE (player_id, team_id, league_id, season)` | `idx_player_stats_cohort (league_id, season, position_group)` / `idx_player_stats_player (player_id, league_id, season)` / `idx_player_stats_name (player_name COLLATE NOCASE)` | Stores normalized bio, 34 tracked stats (preserving SQL `NULL` vs `0`), completeness ratio, missing fields, warnings, and `sample_tier` |
-| `ingestion_runs` | `run_id UNIQUE` | `idx_ingestion_runs_scope (league_id, season, started_at DESC)` | Audit trail of ingestion executions (`started`, `success`, `partial`, `fallback`, `failed`), counts, and redacted error messages |
+| `ingestion_runs` | `run_id UNIQUE` | `idx_ingestion_runs_scope (league_id, season, started_at DESC)` | Audit trail of ingestion executions (`started`, `success`, `partial`, `fallback`, `failed`), counts, timestamps, and redacted error messages |
 
 ---
 
@@ -76,9 +89,9 @@ Chart generation runs server-side inside FastAPI and returns `image/png` bytes (
 
 ## 5. Frontend Architecture (`frontend/src/`)
 
-A single-page React 19 + TypeScript 5.7 + Vite 6 application strictly typed to backend contracts:
+A single-page React 19 + TypeScript 5.7 + Vite 6 application strictly typed to backend contracts (served via Vite dev server on `:5173` or containerized Nginx reverse proxy on `:8080` in `frontend/Dockerfile` + `frontend/nginx.conf`):
 
-- `api/client.ts` — Typed fetch wrappers for `/api/health`, `/api/competitions`, `/api/seasons`, `/api/players/search`, `/api/players/{id}`, and chart URL resolution.
-- `types/scoutlens.ts` — TypeScript interfaces mirroring Pydantic v2 schemas (`PlayerProfileResponse`, `MetricBreakdown`, `ReliabilityMetadata`, `ChartDescriptor`).
+- `api/client.ts` — Typed fetch wrappers for `/api/health`, `/api/competitions`, `/api/seasons`, `/api/players/search`, `/api/players/{id}`, `/api/players/{id}/hidden-gem`, `/api/players/{id}/similar`, `/api/players/{id}/cluster`, and chart URL resolution.
+- `types/scoutlens.ts` — TypeScript interfaces mirroring Pydantic v2 schemas (`HealthResponse`, `HealthObservability`, `PlayerProfileResponse`, `HiddenGemAssessment`, `SimilarPlayersResponse`, `PlayerClusterResponse`, `MetricBreakdown`, `ReliabilityMetadata`, `ChartDescriptor`).
 - `utils/format.ts` — Strict `0` vs `null` (`—`) formatters, human-readable stat field labels, and sample-tier styling helpers.
-- `components/` — Modular UI views (`HeaderBar`, `SearchControls`, `SearchResultsList`, `PlayerBioHeader`, `ReliabilityPanel`, `StatsBreakdownTable`, `ChartGallery`).
+- `components/` — Modular UI views (`HeaderBar`, `SearchControls`, `SearchResultsList`, `PlayerBioHeader`, `ReliabilityPanel`, `HiddenGemPanel`, `SimilarPlayersPanel`, `StatsBreakdownTable`, `ChartGallery`).
