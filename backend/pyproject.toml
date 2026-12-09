@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scoutlens-backend"
-version = "0.1.0"
-description = "ScoutLens v0.1 MVP backend: API-Football ingestion, SQLite cache, validation, analytics, and mplsoccer visualizations"
+version = "0.4.0"
+description = "ScoutLens backend: API-Football ingestion, SQLite/PostgreSQL cache, clean-room analytics, ML similarity/clustering, mplsoccer visualizations, and observability"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
@@ -25,6 +25,10 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "ruff>=0.9.0",
+]
+postgres = [
+    "psycopg[binary]>=3.2.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -38,3 +42,17 @@ addopts = "-q"
 markers = [
     "integration: offline integration tests exercising SQLite and FastAPI",
 ]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = [
+    "E501",  # Line length is not enforced until ruff format is adopted repo-wide
+    "B008",  # FastAPI Query()/Depends() calls in route defaults are idiomatic
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]

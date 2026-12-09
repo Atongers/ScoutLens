@@ -154,7 +154,7 @@ def find_similar_players(
     distances, indices = nn.kneighbors(target_vec, n_neighbors=k_query)
 
     candidates: list[tuple[float, int]] = []
-    for dist, raw_idx in zip(distances[0], indices[0]):
+    for dist, raw_idx in zip(distances[0], indices[0], strict=True):
         idx = int(raw_idx)
         if idx == target_idx:
             continue

@@ -103,7 +103,7 @@ def build_cohort_feature_matrix(
     full_raw = np.asarray(raw_rows, dtype=np.float64)
     # Keep only feature columns that have at least one finite observation across the cohort
     valid_col_mask = np.any(np.isfinite(full_raw), axis=0)
-    kept_metrics = tuple(m for m, keep in zip(metric_defs, valid_col_mask) if keep)
+    kept_metrics = tuple(m for m, keep in zip(metric_defs, valid_col_mask, strict=True) if keep)
 
     if not kept_metrics:
         empty = np.empty((len(active_records), 0), dtype=np.float64)

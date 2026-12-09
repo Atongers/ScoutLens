@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from app.ingestion.local_fixture import LocalFixtureProvider
 from app.ml.clustering import cluster_player_cohort

@@ -205,6 +205,12 @@ export function describeValidationWarning(code: string): string {
   if (code.startsWith("duplicate_grain:")) {
     return "Duplicate season entries were merged automatically.";
   }
+  if (code.startsWith("stale_cache_fallback:")) {
+    return "Live stats refresh was temporarily unavailable; displaying cached season data.";
+  }
+  if (code.startsWith("fallback_to_fixture:")) {
+    return "Live stats provider was unavailable; displaying offline sample dataset.";
+  }
   return "Minor data consistency note on this season record.";
 }
 

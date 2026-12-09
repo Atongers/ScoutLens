@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+### Added
+- **GitHub Actions CI & Ruff Linting**: Added multi-job offline CI workflow (`.github/workflows/ci.yml` covering `backend-checks`, `frontend-checks`, and `e2e-checks`), added `ruff>=0.9.0` lint configuration in `backend/pyproject.toml`, and guarded local-only `.agents/` E2E checks on clean clones ([#30](https://github.com/Atongers/ScoutLens/issues/30), [#38](https://github.com/Atongers/ScoutLens/pull/38)).
+- **Structured Logging, `X-Request-ID` Tracing & `/api/health` Observability**: Added configurable JSON/text logging (`SCOUTLENS_LOG_LEVEL`, `SCOUTLENS_LOG_FORMAT`) with strict secret redaction for `API_KEY`, `API_FOOTBALL_KEY`, `DATABASE_URL`, and `x-apisports-key` across messages and tracebacks; pure-ASGI `RequestTracingMiddleware` propagating `X-Request-ID` and logging request latency; dynamic app version resolution (`0.4.0`) from `backend/pyproject.toml`; and non-sensitive `/api/health` observability counters (`storage_backend`, `cache_hits`, `cache_misses`, `stale_hits`, `latest_ingestion_at`, `seasons_freshness`) ([#31](https://github.com/Atongers/ScoutLens/issues/31), [#42](https://github.com/Atongers/ScoutLens/pull/42)).
+- **Public API Rate Limiting & Security Headers**: Added configurable per-client-IP in-memory sliding-window rate limiting middleware returning `429` with `Retry-After` / `X-RateLimit-*` headers, plus baseline security response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`) that preserve CORS preflight handling and PNG chart streaming ([#32](https://github.com/Atongers/ScoutLens/issues/32), [#37](https://github.com/Atongers/ScoutLens/pull/37)).
+- **API-Football Retry/Backoff, Cache TTL & Stale-Cache Fallback**: Added bounded exponential backoff with jitter and `Retry-After` handling for transient `429`/`5xx`/transport failures, differentiated cache TTLs (`86400s` active / `2592000s` completed seasons), and stale-cache fallback (`reliability.is_stale`) prioritized over static fixtures when cached data exists ([#33](https://github.com/Atongers/ScoutLens/issues/33), [#40](https://github.com/Atongers/ScoutLens/pull/40)).
+- **Storage Repository Abstraction & Optional PostgreSQL Adapter**: Extracted `CacheRepositoryProtocol`, hardened `SQLiteCacheRepository` with `WAL` mode, `busy_timeout=5000`, and `foreign_keys=ON`, added `create_cache_repository()` factory, and added optional `PostgresCacheRepository` (`DATABASE_URL`, `scoutlens-backend[postgres]`) ([#34](https://github.com/Atongers/ScoutLens/issues/34), [#41](https://github.com/Atongers/ScoutLens/pull/41)).
+- **Docker & Docker Compose Containerization**: Added multi-stage non-root `backend/Dockerfile`, Nginx-served `frontend/Dockerfile` (`frontend/nginx.conf`), and `docker-compose.yml` defaulting to offline `fixture` mode with an optional `--profile postgres` database service ([#35](https://github.com/Atongers/ScoutLens/issues/35), [#39](https://github.com/Atongers/ScoutLens/pull/39)).
+- **Phase 5 E2E Reliability Suite, Deployment Guide & Docs Sync**: Added offline `tests/e2e/test_v040_reliability.py`, authored `docs/deployment.md`, and synchronized `docs/architecture.md`, `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` ([#36](https://github.com/Atongers/ScoutLens/issues/36)).
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
@@ -58,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved active button, category pill, and selected player card text contrast on hover.
 - Ensured chart cards reset loading/error states when switching between players at the same club and season.
 
-[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Atongers/ScoutLens/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Atongers/ScoutLens/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Atongers/ScoutLens/compare/v0.1.0...v0.1.1

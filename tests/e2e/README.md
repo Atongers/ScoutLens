@@ -1,6 +1,6 @@
 # ScoutLens E2E Test Suite (`tests/e2e/`)
 
-Opaque-box, requirement-driven 4-tier end-to-end verification suite for **ScoutLens v0.1 MVP** (Phases 0–2).
+Opaque-box, requirement-driven end-to-end verification suite for **ScoutLens** (`v0.1.0`–`v0.4.0`, Phases 0–5).
 
 ## Design Principles
 
@@ -21,7 +21,10 @@ Opaque-box, requirement-driven 4-tier end-to-end verification suite for **ScoutL
 | `test_tier2_boundaries.py` | Tier 2 | `0`-min, `<450`, `450-899`, `0` vs `null`, multi-team grain, `<4` vs `>=4` search, 404/422 errors, cache hit, graceful PNG fallbacks, frontend boundaries | 38 |
 | `test_tier3_combinations.py` | Tier 3 | Pairwise cross-feature combos (season switch, cache miss->hit, concurrent chart rendering, OpenAPI <-> TS alignment) | 12 |
 | `test_tier4_scenarios.py` | Tier 4 | Real-world scouting workflows + live `uvicorn` TCP HTTP smoke + frontend `tsc --noEmit` & `npm run build` | 6 |
-| **Total** | **Tiers 1–4** | **All 9 Feature Areas** | **116** |
+| `test_v020_hidden_gem.py` | Phase 3 | Rule-based Hidden Gem Score v0.1, `0`-min unavailability, and cross-season development trend | 3 |
+| `test_v030_similarity_clustering.py` | Phase 4 | Cosine/KNN player similarity, K-Means archetype clustering, and small/0-min fallbacks | 2 |
+| `test_v040_reliability.py` | Phase 5 | `/api/health` observability, `X-Request-ID`, security headers, `429` rate limit, stale-cache fallback, and docs/link validation | 5 |
+| **Total** | **Tiers 1–4 + v0.2–v0.4** | **All Platform Capabilities** | **126** |
 
 ## Running Tests
 

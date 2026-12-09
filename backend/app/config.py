@@ -23,6 +23,19 @@ DEFAULT_SEASONS: tuple[int, ...] = (2025, 2026)
 
 VERY_SMALL_SAMPLE_MINUTES = 450
 SMALL_SAMPLE_MINUTES = 900
+DEFAULT_RATE_LIMIT_PER_MINUTE = 120
+DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
+DEFAULT_API_MAX_RETRIES = 3
+DEFAULT_API_RETRY_BASE_DELAY_SECONDS = 0.5
+DEFAULT_API_RETRY_MAX_DELAY_SECONDS = 8.0
+DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS = 86400
+DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS = 2592000
+
+LogFormat = Literal["json", "text"]
+DEFAULT_LOG_LEVEL = "INFO"
+DEFAULT_LOG_FORMAT: LogFormat = "json"
+_VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+_VALID_LOG_FORMATS = frozenset({"json", "text"})
 
 DataMode = Literal["auto", "fixture", "live"]
 _VALID_DATA_MODES = frozenset({"auto", "fixture", "live"})
@@ -37,6 +50,7 @@ class Settings(BaseModel):
     api_football_base_url: str = DEFAULT_API_BASE_URL
     data_mode: DataMode = "auto"
     db_path: Path = DEFAULT_DB_PATH
+    database_url: SecretStr | None = Field(default=None, repr=False)
     fixtures_dir: Path = DEFAULT_FIXTURES_DIR
     default_league_id: int = DEFAULT_LEAGUE_ID
     default_league_name: str = DEFAULT_LEAGUE_NAME
@@ -45,6 +59,16 @@ class Settings(BaseModel):
     small_sample_minutes: int = SMALL_SAMPLE_MINUTES
     request_timeout_seconds: float = 15.0
     max_pages_per_query: int = 20
+    api_max_retries: int = DEFAULT_API_MAX_RETRIES
+    api_retry_base_delay_seconds: float = DEFAULT_API_RETRY_BASE_DELAY_SECONDS
+    api_retry_max_delay_seconds: float = DEFAULT_API_RETRY_MAX_DELAY_SECONDS
+    cache_ttl_active_season_seconds: int = DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS
+    cache_ttl_completed_season_seconds: int = DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
+    rate_limit_window_seconds: int = DEFAULT_RATE_LIMIT_WINDOW_SECONDS
+    log_level: str = DEFAULT_LOG_LEVEL
+    log_format: LogFormat = DEFAULT_LOG_FORMAT
     cors_origins: tuple[str, ...] = (
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -61,18 +85,61 @@ class Settings(BaseModel):
             raise ValueError("api_football_base_url must not be empty")
         return cleaned
 
-    @field_validator("very_small_sample_minutes", "small_sample_minutes")
+    @field_validator(
+        "very_small_sample_minutes",
+        "small_sample_minutes",
+        "rate_limit_per_minute",
+        "rate_limit_window_seconds",
+    )
     @classmethod
     def _positive_threshold(cls, value: int) -> int:
         if value <= 0:
-            raise ValueError("Sample minute thresholds must be positive integers")
+            raise ValueError("Threshold values must be positive integers")
         return value
+
+    @field_validator("api_max_retries", "cache_ttl_active_season_seconds", "cache_ttl_completed_season_seconds")
+    @classmethod
+    def _non_negative_int(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("Retry counts and TTL values must be non-negative integers")
+        return value
+
+    @field_validator("api_retry_base_delay_seconds", "api_retry_max_delay_seconds")
+    @classmethod
+    def _positive_delay(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("Retry delay values must be positive numbers")
+        return value
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if normalized not in _VALID_LOG_LEVELS:
+            raise ValueError(
+                f"Invalid log_level={value!r}; expected one of {sorted(_VALID_LOG_LEVELS)}"
+            )
+        return normalized
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def _validate_log_format(cls, value: str) -> str:
+        normalized = str(value).strip().lower()
+        if normalized not in _VALID_LOG_FORMATS:
+            raise ValueError(
+                f"Invalid log_format={value!r}; expected one of {sorted(_VALID_LOG_FORMATS)}"
+            )
+        return normalized
 
     @model_validator(mode="after")
     def _validate_sample_thresholds(self) -> Settings:
         if self.very_small_sample_minutes >= self.small_sample_minutes:
             raise ValueError(
                 "very_small_sample_minutes must be strictly less than small_sample_minutes"
+            )
+        if self.api_retry_max_delay_seconds < self.api_retry_base_delay_seconds:
+            raise ValueError(
+                "api_retry_max_delay_seconds must be >= api_retry_base_delay_seconds"
             )
         return self
 
@@ -88,15 +155,29 @@ class Settings(BaseModel):
         value = self.api_key.get_secret_value().strip()
         return value or None
 
+    @property
+    def has_database_url(self) -> bool:
+        """Return True when a non-blank DATABASE_URL is configured."""
+        return self.get_database_url_value() is not None
+
+    def get_database_url_value(self) -> str | None:
+        """Return raw DATABASE_URL only when initializing a storage backend."""
+        if self.database_url is None:
+            return None
+        value = self.database_url.get_secret_value().strip()
+        return value or None
+
     def __repr__(self) -> str:
-        # Never expose api_key contents in repr output or tracebacks.
+        # Never expose api_key or database credentials in repr output or tracebacks.
         key_state = "SecretStr('**********')" if self.has_api_key else "None"
+        db_url_state = "SecretStr('**********')" if self.has_database_url else "None"
         return (
             "Settings("
             f"api_key={key_state}, "
             f"api_football_base_url={self.api_football_base_url!r}, "
             f"data_mode={self.data_mode!r}, "
             f"db_path={self.db_path!r}, "
+            f"database_url={db_url_state}, "
             f"fixtures_dir={self.fixtures_dir!r}, "
             f"default_league_id={self.default_league_id!r}, "
             f"default_seasons={self.default_seasons!r}, "
@@ -130,6 +211,35 @@ def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
     if value <= 0:
         raise ValueError(f"{name} must be positive, got {value}")
     return value
+
+
+def _parse_non_negative_int(raw_value: str | None, default: int, name: str) -> int:
+    if raw_value is None or not raw_value.strip():
+        return default
+    value = int(raw_value.strip())
+    if value < 0:
+        raise ValueError(f"{name} must be non-negative, got {value}")
+    return value
+
+
+def _parse_positive_float(raw_value: str | None, default: float, name: str) -> float:
+    if raw_value is None or not raw_value.strip():
+        return default
+    value = float(raw_value.strip())
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+    return value
+
+
+def _parse_bool(raw_value: str | None, default: bool, name: str) -> bool:
+    if raw_value is None or not raw_value.strip():
+        return default
+    normalized = raw_value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean value, got {raw_value!r}")
 
 
 def _resolve_path(raw_value: str | None, default: Path) -> Path:
@@ -187,6 +297,8 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
     data_mode: DataMode = raw_mode  # type: ignore[assignment]
 
     db_path = _resolve_path(_resolve_env("SCOUTLENS_DB_PATH"), DEFAULT_DB_PATH)
+    raw_database_url = (_resolve_env("DATABASE_URL") or "").strip()
+    database_url = SecretStr(raw_database_url) if raw_database_url else None
     fixtures_dir = _resolve_path(_resolve_env("SCOUTLENS_FIXTURES_DIR"), DEFAULT_FIXTURES_DIR)
     base_url = (_resolve_env("API_FOOTBALL_BASE_URL") or DEFAULT_API_BASE_URL).strip()
     default_league_id = _parse_positive_int(
@@ -205,17 +317,75 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         SMALL_SAMPLE_MINUTES,
         "SCOUTLENS_SMALL_SAMPLE_MINUTES",
     )
+    rate_limit_enabled = _parse_bool(
+        _resolve_env("SCOUTLENS_RATE_LIMIT_ENABLED"),
+        True,
+        "SCOUTLENS_RATE_LIMIT_ENABLED",
+    )
+    rate_limit_per_minute = _parse_positive_int(
+        _resolve_env("SCOUTLENS_RATE_LIMIT_PER_MINUTE"),
+        DEFAULT_RATE_LIMIT_PER_MINUTE,
+        "SCOUTLENS_RATE_LIMIT_PER_MINUTE",
+    )
+    rate_limit_window_seconds = _parse_positive_int(
+        _resolve_env("SCOUTLENS_RATE_LIMIT_WINDOW_SECONDS"),
+        DEFAULT_RATE_LIMIT_WINDOW_SECONDS,
+        "SCOUTLENS_RATE_LIMIT_WINDOW_SECONDS",
+    )
+    api_max_retries = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_API_MAX_RETRIES"),
+        DEFAULT_API_MAX_RETRIES,
+        "SCOUTLENS_API_MAX_RETRIES",
+    )
+    api_retry_base_delay_seconds = _parse_positive_float(
+        _resolve_env("SCOUTLENS_API_RETRY_BASE_DELAY_SECONDS"),
+        DEFAULT_API_RETRY_BASE_DELAY_SECONDS,
+        "SCOUTLENS_API_RETRY_BASE_DELAY_SECONDS",
+    )
+    api_retry_max_delay_seconds = _parse_positive_float(
+        _resolve_env("SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS"),
+        DEFAULT_API_RETRY_MAX_DELAY_SECONDS,
+        "SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS",
+    )
+    cache_ttl_active_season_seconds = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS"),
+        DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS,
+        "SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS",
+    )
+    cache_ttl_completed_season_seconds = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS"),
+        DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS,
+        "SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS",
+    )
+    log_level = (_resolve_env("SCOUTLENS_LOG_LEVEL") or DEFAULT_LOG_LEVEL).strip().upper()
+    log_format_raw = (_resolve_env("SCOUTLENS_LOG_FORMAT") or DEFAULT_LOG_FORMAT).strip().lower()
+    if log_format_raw not in _VALID_LOG_FORMATS:
+        raise ValueError(
+            f"Invalid SCOUTLENS_LOG_FORMAT={log_format_raw!r}; expected one of {sorted(_VALID_LOG_FORMATS)}"
+        )
+    log_format: LogFormat = log_format_raw  # type: ignore[assignment]
 
     return Settings(
         api_key=api_key,
         api_football_base_url=base_url,
         data_mode=data_mode,
         db_path=db_path,
+        database_url=database_url,
         fixtures_dir=fixtures_dir,
         default_league_id=default_league_id,
         default_seasons=default_seasons,
         very_small_sample_minutes=very_small_minutes,
         small_sample_minutes=small_minutes,
+        rate_limit_enabled=rate_limit_enabled,
+        rate_limit_per_minute=rate_limit_per_minute,
+        rate_limit_window_seconds=rate_limit_window_seconds,
+        api_max_retries=api_max_retries,
+        api_retry_base_delay_seconds=api_retry_base_delay_seconds,
+        api_retry_max_delay_seconds=api_retry_max_delay_seconds,
+        cache_ttl_active_season_seconds=cache_ttl_active_season_seconds,
+        cache_ttl_completed_season_seconds=cache_ttl_completed_season_seconds,
+        log_level=log_level,
+        log_format=log_format,
     )
 
 

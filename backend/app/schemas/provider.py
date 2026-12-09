@@ -36,7 +36,7 @@ class ProviderResponse(BaseModel):
                 raise TypeError(
                     f"ProviderResponse takes at most {len(positional_fields)} positional arguments"
                 )
-            for name, value in zip(positional_fields, args):
+            for name, value in zip(positional_fields, args, strict=False):
                 if name in kwargs:
                     raise TypeError(
                         f"ProviderResponse got multiple values for argument '{name}'"

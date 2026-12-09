@@ -780,7 +780,7 @@ def analyze_cohort_rank_stability(
         max_shift = max(max_shift, int(np.max(np.abs(base_ranks - scen_ranks))))
 
         scen_tiers = scenario_tiers_map[scen_name]
-        flips += sum(1 for b, s in zip(baseline_tiers, scen_tiers) if b != s)
+        flips += sum(1 for b, s in zip(baseline_tiers, scen_tiers, strict=True) if b != s)
         total_checks += scored_n
 
     return CohortStabilityReport(

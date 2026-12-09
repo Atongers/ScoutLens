@@ -11,17 +11,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router as api_router
 from app.config import Settings, get_settings
 from app.ingestion.service import IngestionService
+from app.middleware import (
+    RateLimitMiddleware,
+    RequestTracingMiddleware,
+    SecurityHeadersMiddleware,
+)
+from app.observability import configure_logging
 from app.services.scout_service import ScoutService
-from app.storage.repository import CacheRepository
+from app.storage.factory import create_cache_repository
+from app.version import get_app_version
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the ScoutLens FastAPI application."""
     resolved_settings = settings or get_settings()
+    configure_logging(resolved_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        cache = CacheRepository(resolved_settings.db_path)
+        cache = create_cache_repository(resolved_settings)
         cache.initialize()
         ingestion = IngestionService(resolved_settings, cache)
         scout_service = ScoutService(resolved_settings, cache, ingestion)
@@ -40,8 +48,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="ScoutLens API",
-        version="0.1.0",
-        description="Football Player Intelligence Platform (v0.1 MVP, Phases 0-2).",
+        version=get_app_version(),
+        description="Football Player Intelligence Platform API.",
         lifespan=lifespan,
     )
 
@@ -49,6 +57,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if "http://localhost:3000" in cors_origins and "http://127.0.0.1:3000" not in cors_origins:
         cors_origins.append("http://127.0.0.1:3000")
 
+    # Starlette puts each newly added middleware outside earlier entries.
+    # Register these first so CORS wraps them and handles preflight itself.
+    app.add_middleware(
+        RateLimitMiddleware,
+        enabled=resolved_settings.rate_limit_enabled,
+        requests_per_window=resolved_settings.rate_limit_per_minute,
+        window_seconds=resolved_settings.rate_limit_window_seconds,
+    )
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
@@ -56,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "OPTIONS"],
         allow_headers=["*"],
     )
+    # Register RequestTracingMiddleware last so it sits outermost around CORS and rate limits.
+    app.add_middleware(RequestTracingMiddleware)
 
     app.include_router(api_router)
     return app

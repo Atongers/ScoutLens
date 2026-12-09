@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
-from app.analytics.metrics import MetricDefinition, get_metrics_for_position
+from app.analytics.metrics import get_metrics_for_position
 from app.analytics.per90 import compute_comparable_value, compute_per_90
 from app.analytics.percentiles import (
     analyze_player_against_cohort,

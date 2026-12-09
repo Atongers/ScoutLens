@@ -16,7 +16,6 @@ from app.schemas.player import NormalizedPlayerSeason
 from app.schemas.provider import RawSnapshot
 from app.storage.schema import REQUIRED_TABLES, SCHEMA_SQL
 
-
 _CANONICAL_POSITION_GROUPS: dict[str, str] = {
     "attacker": "Attacker",
     "midfielder": "Midfielder",
@@ -79,7 +78,10 @@ def _int_to_optional_bool(value: int | None) -> bool | None:
     return bool(value)
 
 
-def _row_to_normalized_player(row: sqlite3.Row) -> NormalizedPlayerSeason:
+def _row_to_normalized_player(row: Mapping[str, Any]) -> NormalizedPlayerSeason:
+    """Hydrate a NormalizedPlayerSeason while strictly preserving 0 vs None semantics."""
+    missing_raw = row["missing_fields_json"]
+    warnings_raw = row["validation_warnings_json"]
     return NormalizedPlayerSeason(
         player_id=row["player_id"],
         team_id=row["team_id"],
@@ -143,10 +145,83 @@ def _row_to_normalized_player(row: sqlite3.Row) -> NormalizedPlayerSeason:
         source=row["source"],
         fetched_at=row["fetched_at"],
         completeness_ratio=row["completeness_ratio"],
-        missing_fields=json.loads(row["missing_fields_json"]),
-        validation_warnings=json.loads(row["validation_warnings_json"]),
+        missing_fields=json.loads(missing_raw) if isinstance(missing_raw, str) else list(missing_raw),
+        validation_warnings=(
+            json.loads(warnings_raw) if isinstance(warnings_raw, str) else list(warnings_raw)
+        ),
         sample_tier=row["sample_tier"],
     )
+
+
+def _record_to_row_params(record: NormalizedPlayerSeason) -> dict[str, Any]:
+    """Serialize a NormalizedPlayerSeason to named DB parameters without coercing None to 0."""
+    return {
+        "player_id": record.player_id,
+        "team_id": record.team_id,
+        "league_id": record.league_id,
+        "season": record.season,
+        "player_name": record.player_name,
+        "firstname": record.firstname,
+        "lastname": record.lastname,
+        "age": record.age,
+        "birth_date": record.birth_date,
+        "birth_place": record.birth_place,
+        "birth_country": record.birth_country,
+        "nationality": record.nationality,
+        "height_cm": record.height_cm,
+        "weight_kg": record.weight_kg,
+        "injured": _optional_bool_to_int(record.injured),
+        "photo": record.photo,
+        "team_name": record.team_name,
+        "team_logo": record.team_logo,
+        "league_name": record.league_name,
+        "league_country": record.league_country,
+        "league_logo": record.league_logo,
+        "position_raw": record.position_raw,
+        "position_group": record.position_group,
+        "appearances": record.appearances,
+        "lineups": record.lineups,
+        "minutes": record.minutes,
+        "jersey_number": record.jersey_number,
+        "rating": record.rating,
+        "captain": _optional_bool_to_int(record.captain),
+        "sub_in": record.sub_in,
+        "sub_out": record.sub_out,
+        "sub_bench": record.sub_bench,
+        "shots_total": record.shots_total,
+        "shots_on": record.shots_on,
+        "goals_total": record.goals_total,
+        "goals_conceded": record.goals_conceded,
+        "assists": record.assists,
+        "saves": record.saves,
+        "passes_total": record.passes_total,
+        "passes_key": record.passes_key,
+        "passes_accuracy": record.passes_accuracy,
+        "tackles_total": record.tackles_total,
+        "tackles_blocks": record.tackles_blocks,
+        "tackles_interceptions": record.tackles_interceptions,
+        "duels_total": record.duels_total,
+        "duels_won": record.duels_won,
+        "dribbles_attempts": record.dribbles_attempts,
+        "dribbles_success": record.dribbles_success,
+        "dribbles_past": record.dribbles_past,
+        "fouls_drawn": record.fouls_drawn,
+        "fouls_committed": record.fouls_committed,
+        "cards_yellow": record.cards_yellow,
+        "cards_yellowred": record.cards_yellowred,
+        "cards_red": record.cards_red,
+        "penalty_won": record.penalty_won,
+        "penalty_committed": record.penalty_committed,
+        "penalty_scored": record.penalty_scored,
+        "penalty_missed": record.penalty_missed,
+        "penalty_saved": record.penalty_saved,
+        "source": record.source,
+        "fetched_at": record.fetched_at,
+        "completeness_ratio": record.completeness_ratio,
+        "missing_fields_json": json.dumps(record.missing_fields, ensure_ascii=True),
+        "validation_warnings_json": json.dumps(record.validation_warnings, ensure_ascii=False),
+        "sample_tier": record.sample_tier,
+    }
 
 
 _UPSERT_PLAYER_SQL = """
@@ -247,8 +322,13 @@ ON CONFLICT(player_id, team_id, league_id, season) DO UPDATE SET
 """
 
 
-class CacheRepository:
+class SQLiteCacheRepository:
     """Thread-safe and Windows-safe SQLite repository for ScoutLens."""
+
+    @property
+    def backend_name(self) -> str:
+        """Return canonical backend identifier."""
+        return "sqlite"
 
     def __init__(self, db_path: Path | str) -> None:
         self._lock = threading.RLock()
@@ -266,6 +346,8 @@ class CacheRepository:
     def _create_connection(target: str | Path) -> sqlite3.Connection:
         conn = sqlite3.connect(str(target), timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 5000")
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.create_function("fold_text", 1, _fold_text)
         return conn
 
@@ -301,8 +383,11 @@ class CacheRepository:
                 self._memory_conn = None
 
     def initialize(self) -> None:
-        """Create schema tables and indexes idempotently."""
+        """Create schema tables and indexes idempotently with WAL hardening on disk DBs."""
         with self._connection() as conn:
+            if not self._is_memory:
+                conn.execute("PRAGMA journal_mode = WAL")
+                conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(SCHEMA_SQL)
 
     def init_db(self) -> None:
@@ -375,79 +460,7 @@ class CacheRepository:
         """Upsert normalized player-season records at the (player_id, team_id, league_id, season) grain."""
         if not records:
             return 0
-        rows_to_upsert: list[dict[str, Any]] = []
-        for record in records:
-            rows_to_upsert.append(
-                {
-                    "player_id": record.player_id,
-                    "team_id": record.team_id,
-                    "league_id": record.league_id,
-                    "season": record.season,
-                    "player_name": record.player_name,
-                    "firstname": record.firstname,
-                    "lastname": record.lastname,
-                    "age": record.age,
-                    "birth_date": record.birth_date,
-                    "birth_place": record.birth_place,
-                    "birth_country": record.birth_country,
-                    "nationality": record.nationality,
-                    "height_cm": record.height_cm,
-                    "weight_kg": record.weight_kg,
-                    "injured": _optional_bool_to_int(record.injured),
-                    "photo": record.photo,
-                    "team_name": record.team_name,
-                    "team_logo": record.team_logo,
-                    "league_name": record.league_name,
-                    "league_country": record.league_country,
-                    "league_logo": record.league_logo,
-                    "position_raw": record.position_raw,
-                    "position_group": record.position_group,
-                    "appearances": record.appearances,
-                    "lineups": record.lineups,
-                    "minutes": record.minutes,
-                    "jersey_number": record.jersey_number,
-                    "rating": record.rating,
-                    "captain": _optional_bool_to_int(record.captain),
-                    "sub_in": record.sub_in,
-                    "sub_out": record.sub_out,
-                    "sub_bench": record.sub_bench,
-                    "shots_total": record.shots_total,
-                    "shots_on": record.shots_on,
-                    "goals_total": record.goals_total,
-                    "goals_conceded": record.goals_conceded,
-                    "assists": record.assists,
-                    "saves": record.saves,
-                    "passes_total": record.passes_total,
-                    "passes_key": record.passes_key,
-                    "passes_accuracy": record.passes_accuracy,
-                    "tackles_total": record.tackles_total,
-                    "tackles_blocks": record.tackles_blocks,
-                    "tackles_interceptions": record.tackles_interceptions,
-                    "duels_total": record.duels_total,
-                    "duels_won": record.duels_won,
-                    "dribbles_attempts": record.dribbles_attempts,
-                    "dribbles_success": record.dribbles_success,
-                    "dribbles_past": record.dribbles_past,
-                    "fouls_drawn": record.fouls_drawn,
-                    "fouls_committed": record.fouls_committed,
-                    "cards_yellow": record.cards_yellow,
-                    "cards_yellowred": record.cards_yellowred,
-                    "cards_red": record.cards_red,
-                    "penalty_won": record.penalty_won,
-                    "penalty_committed": record.penalty_committed,
-                    "penalty_scored": record.penalty_scored,
-                    "penalty_missed": record.penalty_missed,
-                    "penalty_saved": record.penalty_saved,
-                    "source": record.source,
-                    "fetched_at": record.fetched_at,
-                    "completeness_ratio": record.completeness_ratio,
-                    "missing_fields_json": json.dumps(record.missing_fields, ensure_ascii=True),
-                    "validation_warnings_json": json.dumps(
-                        record.validation_warnings, ensure_ascii=False
-                    ),
-                    "sample_tier": record.sample_tier,
-                }
-            )
+        rows_to_upsert = [_record_to_row_params(record) for record in records]
         with self._connection() as conn:
             conn.executemany(_UPSERT_PLAYER_SQL, rows_to_upsert)
         return len(records)
@@ -623,3 +636,7 @@ class CacheRepository:
                 (league_id, season),
             ).fetchone()
             return dict(row) if row is not None else None
+
+
+# Preserve legacy symbol name for existing callers and tests.
+CacheRepository = SQLiteCacheRepository

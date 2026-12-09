@@ -40,10 +40,21 @@ export type HiddenGemConfidence = "high" | "medium" | "low" | "unavailable";
 
 export type ScalerKind = "standard" | "robust";
 
+export interface HealthObservability {
+  storage_backend: string;
+  cache_hits: number;
+  cache_misses: number;
+  stale_hits: number;
+  latest_ingestion_at: string | null;
+  seasons_freshness: Record<string, string | null>;
+}
+
 export interface HealthResponse {
   status: "ok";
   mode: DataMode;
   cache_ready: boolean;
+  version?: string;
+  observability?: HealthObservability;
 }
 
 export interface SeasonSummary {
@@ -118,6 +129,7 @@ export interface ReliabilityMetadata {
   fetched_at: string;
   source: DataSourceLiteral;
   is_cached: boolean;
+  is_stale?: boolean;
   completeness_ratio: number;
   missing_fields: string[];
   validation_warnings: string[];
