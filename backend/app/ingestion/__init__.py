@@ -16,7 +16,8 @@ from app.ingestion.exceptions import (
 )
 from app.ingestion.local_fixture import LocalFixtureProvider
 from app.ingestion.service import IngestionResult, IngestionService
-from app.ingestion.soccerdata_provider import SoccerDataProvider
+from app.ingestion.soccerdata_mapper import deterministic_player_id, deterministic_team_id
+from app.ingestion.soccerdata_provider import SoccerDataProvider, format_soccerdata_season
 
 __all__ = [
     "ApiFootballClient",
@@ -35,6 +36,9 @@ __all__ = [
     "ProviderResponse",
     "ProviderTransportError",
     "SoccerDataProvider",
+    "deterministic_player_id",
+    "deterministic_team_id",
+    "format_soccerdata_season",
     "redact_secret",
     "utc_now_iso",
 ]
