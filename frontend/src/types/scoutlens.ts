@@ -2,11 +2,11 @@
  * 1:1 TypeScript contracts mirroring backend/app/schemas/{api,player,provider}.py.
  */
 
-export type DataMode = "fixture" | "live" | "auto";
+export type DataMode = "fixture" | "live" | "auto" | "soccerdata";
 
-export type ProviderSourceLiteral = "api-football" | "local-fixture";
+export type ProviderSourceLiteral = "api-football" | "local-fixture" | "soccerdata";
 
-export type DataSourceLiteral = "api-football" | "local-fixture" | "sqlite-cache";
+export type DataSourceLiteral = "api-football" | "local-fixture" | "sqlite-cache" | "soccerdata";
 
 export type PositionGroup =
   | "Attacker"

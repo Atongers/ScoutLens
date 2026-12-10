@@ -117,6 +117,8 @@ export function getSourceLabel(source: DataSourceLiteral): string {
       return "La Liga Stats";
     case "api-football":
       return "La Liga Stats";
+    case "soccerdata":
+      return "SoccerData (FBref/Understat)";
   }
 }
 
@@ -174,6 +176,8 @@ export function getModeLabel(mode: DataMode): string {
       return "Live Data";
     case "auto":
       return "Auto";
+    case "soccerdata":
+      return "SoccerData";
   }
 }
 

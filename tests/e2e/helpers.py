@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-VALID_MODES = {"fixture", "live", "auto"}
-VALID_SOURCES = {"local-fixture", "sqlite-cache", "api-football"}
+VALID_MODES = {"fixture", "live", "auto", "soccerdata"}
+VALID_SOURCES = {"local-fixture", "sqlite-cache", "api-football", "soccerdata"}
 VALID_SAMPLE_TIERS = {"zero_minutes", "very_small_sample", "small_sample", "sufficient"}
 VALID_CHART_TYPES = ("pizza", "radar", "trend", "bars")
 POST_PHASE2_FORBIDDEN_TERMS = (
