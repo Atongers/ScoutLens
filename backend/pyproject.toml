@@ -30,6 +30,9 @@ dev = [
 postgres = [
     "psycopg[binary]>=3.2.0",
 ]
+soccerdata = [
+    "soccerdata>=1.8.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]

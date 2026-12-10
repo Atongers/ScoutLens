@@ -6,8 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-ProviderSourceLiteral = Literal["api-football", "local-fixture"]
-DataSourceLiteral = Literal["api-football", "local-fixture", "sqlite-cache"]
+ProviderSourceLiteral = Literal["api-football", "local-fixture", "soccerdata"]
+DataSourceLiteral = Literal["api-football", "local-fixture", "sqlite-cache", "soccerdata"]
 
 
 class ProviderResponse(BaseModel):

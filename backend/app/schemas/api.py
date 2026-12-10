@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.config import DataMode
 from app.schemas.player import PositionGroup, ReliabilityMetadata, SampleTier
 from app.schemas.provider import DataSourceLiteral
 
@@ -30,7 +31,7 @@ class HealthResponse(BaseModel):
     """Health check response."""
 
     status: Literal["ok"] = "ok"
-    mode: Literal["fixture", "live", "auto"]
+    mode: DataMode
     cache_ready: bool
     version: str
     observability: HealthObservability

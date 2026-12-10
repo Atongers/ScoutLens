@@ -6,6 +6,7 @@ from app.ingestion.exceptions import (
     FixtureNotFoundError,
     IngestionError,
     MissingApiKeyError,
+    OptionalDependencyError,
     ProviderAuthError,
     ProviderPlanError,
     ProviderQueryError,
@@ -15,6 +16,7 @@ from app.ingestion.exceptions import (
 )
 from app.ingestion.local_fixture import LocalFixtureProvider
 from app.ingestion.service import IngestionResult, IngestionService
+from app.ingestion.soccerdata_provider import SoccerDataProvider
 
 __all__ = [
     "ApiFootballClient",
@@ -25,12 +27,14 @@ __all__ = [
     "IngestionService",
     "LocalFixtureProvider",
     "MissingApiKeyError",
+    "OptionalDependencyError",
     "ProviderAuthError",
     "ProviderPlanError",
     "ProviderQueryError",
     "ProviderRateLimitError",
     "ProviderResponse",
     "ProviderTransportError",
+    "SoccerDataProvider",
     "redact_secret",
     "utc_now_iso",
 ]
