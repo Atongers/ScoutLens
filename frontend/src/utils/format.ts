@@ -154,6 +154,9 @@ const FIELD_LABELS: Record<string, string> = {
   penalty_scored: "Penalties Scored",
   penalty_missed: "Penalties Missed",
   penalty_saved: "Penalties Saved",
+  xg: "Expected Goals (xG)",
+  npxg: "Non-Penalty xG (npxG)",
+  xa: "Expected Assists (xA)",
 };
 
 export function formatFieldName(field: string): string {

@@ -173,6 +173,13 @@ All 34 fields preserve `0` vs `None` strictly and contribute to `completeness_ra
 | **Discipline** | `fouls_drawn`, `fouls_committed`, `cards_yellow`, `cards_yellowred`, `cards_red` | count (`int`) |
 | **Penalties** | `penalty_won`, `penalty_committed`, `penalty_scored`, `penalty_missed`, `penalty_saved` | count (`int`) |
 
+### Optional Expected Metrics (`OPTIONAL_EXPECTED_STAT_FIELDS`)
+Populated when running in `soccerdata` mode (`FBref` / `Understat`) and kept strictly `None` (`—`) for API-Football v3 / core offline fixtures without penalizing `completeness_ratio`:
+
+| Category | Fields | Unit / Type |
+| :--- | :--- | :--- |
+| **Expected** | `xg`, `npxg`, `xa` | expected count (`float \| None`) |
+
 ### Provenance & Reliability Fields
 | Field | Type | Description |
 | :--- | :--- | :--- |
