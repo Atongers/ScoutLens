@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,6 +32,7 @@ from app.ingestion.exceptions import (
     ProviderRateLimitError,
     ProviderTransportError,
 )
+from app.ingestion.service import IngestionService
 from app.ingestion.soccerdata_mapper import (
     canonical_team_key,
     deterministic_player_id,
@@ -39,6 +43,7 @@ from app.ingestion.soccerdata_provider import SoccerDataProvider, format_soccerd
 from app.main import create_app
 from app.schemas.api import HealthObservability, HealthResponse
 from app.schemas.provider import ProviderResponse, RawSnapshot
+from app.storage.repository import SQLiteCacheRepository
 from app.validation.pipeline import validate_and_normalize_response
 
 
@@ -661,3 +666,277 @@ def test_understat_fallback_and_scraper_error_translation(tmp_path: Path) -> Non
     with pytest.raises(ProviderTransportError) as tr_exc:
         transport_provider.fetch_players(league_id=140, season=2025)
     assert tr_exc.value.source == "soccerdata"
+
+
+def test_sqlite_migrates_legacy_raw_snapshots_check_constraint_for_soccerdata(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "legacy_v040.db"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE raw_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                endpoint TEXT NOT NULL,
+                params_hash TEXT NOT NULL,
+                params_json TEXT NOT NULL DEFAULT '{}',
+                payload_json TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture')),
+                fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                UNIQUE (endpoint, params_hash)
+            );
+            INSERT INTO raw_snapshots (endpoint, params_hash, params_json, payload_json, source, fetched_at)
+            VALUES ('/players', 'legacy-hash', '{"league":140,"season":2025}', '{"response":[]}', 'local-fixture', '2026-12-01T00:00:00Z');
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    repo = SQLiteCacheRepository(db_path)
+    assert repo.is_ready() is True
+
+    # Existing snapshot row survived migration cleanly.
+    legacy = repo.get_raw_snapshot("/players", "legacy-hash")
+    assert legacy is not None
+    assert legacy.source == "local-fixture"
+
+    # Saving soccerdata snapshots now succeeds without CHECK constraint errors.
+    repo.save_raw_snapshot(
+        endpoint="/players",
+        params_hash="sd-hash",
+        payload={"response": []},
+        source="soccerdata",
+        fetched_at="2026-12-10T00:00:00Z",
+        params={"league": 140, "season": 2026},
+    )
+    migrated = repo.get_raw_snapshot("/players", "sd-hash")
+    assert migrated is not None
+    assert migrated.source == "soccerdata"
+
+    # Calling initialize() again must remain a safe no-op.
+    repo.initialize()
+    assert repo.get_raw_snapshot("/players", "sd-hash") is not None
+
+
+def test_ingestion_service_soccerdata_cache_hit_ttl_and_stale_fallback(
+    tmp_path: Path,
+) -> None:
+    now_holder = {"now": datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)}
+    fetch_calls: list[int] = []
+    should_fail = {"blocked": False}
+
+    class _CountingSoccerDataProvider(SoccerDataProvider):
+        def fetch_players(
+            self,
+            league_id: int,
+            season: int,
+            search: str | None = None,
+            player_id: int | None = None,
+        ) -> ProviderResponse:
+            fetch_calls.append(season)
+            if should_fail["blocked"]:
+                raise ProviderRateLimitError(
+                    "HTTP 403 Forbidden: Cloudflare block",
+                    source="soccerdata",
+                    endpoint="/players",
+                )
+            tables = _build_full_fbref_tables(format_soccerdata_season(season))
+            self._module_loader = lambda: _make_fake_soccerdata_module(fbref_tables=tables)
+            resp = super().fetch_players(league_id, season, search=search, player_id=player_id)
+            resp.fetched_at = now_holder["now"].strftime("%Y-%m-%dT%H:%M:%SZ")
+            return resp
+
+    settings = Settings(
+        data_mode="soccerdata",
+        db_path=tmp_path / "sd_lifecycle.db",
+        default_seasons=(2025, 2026),
+        soccerdata_cache_dir=tmp_path / "soccerdata",
+        soccerdata_enable_understat=False,
+        cache_ttl_active_season_seconds=3600,
+        cache_ttl_completed_season_seconds=86400,
+    )
+    repo = SQLiteCacheRepository(settings.db_path)
+    provider = _CountingSoccerDataProvider(settings=settings)
+    service = IngestionService(
+        settings=settings,
+        cache=repo,
+        soccerdata_provider=provider,
+        clock=lambda: now_holder["now"],
+    )
+
+    # 1. Cold miss on active season scrapes full league cohort once and returns filtered Yamal.
+    res1 = service.ingest_players(league_id=140, season=2026, search="Yamal")
+    assert res1.is_cached is False
+    assert res1.is_stale is False
+    assert res1.source == "soccerdata"
+    assert [rec.player_name for rec in res1.records] == ["Lamine Yamal"]
+    assert fetch_calls == [2026]
+    assert service.get_cache_metrics() == {"cache_hits": 0, "cache_misses": 1, "stale_hits": 0}
+    run1 = repo.get_latest_ingestion_run(140, 2026)
+    assert run1 is not None
+    assert run1["source"] == "soccerdata"
+    assert run1["status"] == "success"
+
+    # 2. Subsequent filtered search within TTL hits SQLite cache without re-scraping.
+    now_holder["now"] += timedelta(seconds=1800)
+    res2 = service.ingest_players(league_id=140, season=2026, search="Gil")
+    assert res2.is_cached is True
+    assert res2.is_stale is False
+    assert res2.source == "sqlite-cache"
+    assert {rec.team_name for rec in res2.records} == {"Girona", "Sevilla"}
+    assert fetch_calls == [2026]
+    assert service.get_cache_metrics() == {"cache_hits": 1, "cache_misses": 1, "stale_hits": 0}
+
+    # 3. Completed season cached once remains fresh past active-season TTL (1800+3000 < 86400).
+    res_prev = service.ingest_players(league_id=140, season=2025)
+    assert res_prev.source == "soccerdata"
+    assert len(res_prev.records) == 5
+    assert fetch_calls == [2026, 2025]
+
+    now_holder["now"] += timedelta(seconds=3000)
+    res_prev_cached = service.ingest_players(league_id=140, season=2025, search="Courtois")
+    assert res_prev_cached.is_cached is True
+    assert res_prev_cached.is_stale is False
+    assert [rec.player_name for rec in res_prev_cached.records] == ["Thibaut Courtois"]
+
+    # 4. Active season (2026) expired (4800s >= 3600s); blocked refresh serves stale cache cleanly.
+    should_fail["blocked"] = True
+    res_stale = service.ingest_players(league_id=140, season=2026)
+    assert res_stale.is_cached is True
+    assert res_stale.is_stale is True
+    assert res_stale.fallback_used is True
+    assert res_stale.cache_status == "stale"
+    assert res_stale.source == "sqlite-cache"
+    assert len(res_stale.records) == 5
+    assert any(w.startswith("stale_cache_fallback:") for w in res_stale.warnings)
+    assert fetch_calls == [2026, 2025, 2026]
+    assert service.get_cache_metrics()["stale_hits"] == 1
+    run_stale = repo.get_latest_ingestion_run(140, 2026)
+    assert run_stale is not None
+    assert run_stale["status"] == "fallback"
+
+
+def test_fastapi_soccerdata_mode_lazy_startup_health_search_profile_and_missing_extra(
+    tmp_path: Path,
+) -> None:
+    def _missing_loader() -> Any:
+        raise ModuleNotFoundError("No module named 'soccerdata'", name="soccerdata")
+
+    missing_settings = Settings(
+        data_mode="soccerdata",
+        db_path=tmp_path / "sd_missing_api.db",
+        soccerdata_cache_dir=tmp_path / "sd_cache_missing",
+    )
+    app_missing = create_app(missing_settings)
+    with TestClient(app_missing) as client:
+        # Startup succeeds lazily without calling soccerdata; cold miss yields 503 with install hint.
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        health_json = health.json()
+        assert health_json["mode"] == "soccerdata"
+        assert health_json["cache_ready"] is True
+        assert health_json["observability"] == {
+            "storage_backend": "sqlite",
+            "cache_hits": 0,
+            "cache_misses": 0,
+            "stale_hits": 0,
+            "latest_ingestion_at": None,
+            "seasons_freshness": {"2025": None, "2026": None},
+        }
+
+        app_missing.state.ingestion.soccerdata_provider = SoccerDataProvider(
+            settings=missing_settings,
+            module_loader=_missing_loader,
+        )
+        search_err = client.get("/api/players/search", params={"q": "Yamal", "season": 2025})
+        assert search_err.status_code == 503
+        assert "soccerdata" in search_err.json()["detail"].lower()
+
+    scrape_calls: list[int] = []
+
+    class _MockedApiSoccerDataProvider(SoccerDataProvider):
+        def fetch_leagues(self, league_id: int = 140, season: int | None = None) -> ProviderResponse:
+            self._module_loader = lambda: SimpleNamespace(__name__="soccerdata")
+            return super().fetch_leagues(league_id=league_id, season=season)
+
+        def fetch_players(
+            self,
+            league_id: int,
+            season: int,
+            search: str | None = None,
+            player_id: int | None = None,
+        ) -> ProviderResponse:
+            scrape_calls.append(season)
+            tables = _build_full_fbref_tables(format_soccerdata_season(season))
+            self._module_loader = lambda: _make_fake_soccerdata_module(fbref_tables=tables)
+            return super().fetch_players(league_id, season, search=search, player_id=player_id)
+
+    api_settings = Settings(
+        data_mode="soccerdata",
+        db_path=tmp_path / "sd_live_api.db",
+        default_seasons=(2025, 2026),
+        soccerdata_cache_dir=tmp_path / "sd_cache_live",
+        soccerdata_enable_understat=False,
+    )
+    app_ok = create_app(api_settings)
+    with TestClient(app_ok) as client:
+        assert scrape_calls == []
+        app_ok.state.ingestion.soccerdata_provider = _MockedApiSoccerDataProvider(
+            settings=api_settings
+        )
+
+        # First search scrapes season 2025 once and caches cohort.
+        resp1 = client.get(
+            "/api/players/search",
+            params={"q": "Yamal", "league_id": 140, "season": 2025},
+        )
+        assert resp1.status_code == 200
+        body1 = resp1.json()
+        assert body1["total"] == 1
+        assert body1["source"] == "soccerdata"
+        yamal_id = body1["results"][0]["player_id"]
+        assert yamal_id == deterministic_player_id("Lamine Yamal")
+        assert scrape_calls == [2025]
+
+        # Repeat search on same season hits SQLite cache with zero re-scrape.
+        resp2 = client.get(
+            "/api/players/search",
+            params={"q": "Gil", "league_id": 140, "season": 2025},
+        )
+        assert resp2.status_code == 200
+        body2 = resp2.json()
+        assert body2["is_cached"] is True
+        assert body2["source"] == "sqlite-cache"
+        assert body2["total"] == 2
+        assert scrape_calls == [2025]
+
+        # Player profile loads missing 2026 cohort lazily and serves 2025 from cache.
+        profile = client.get(
+            f"/api/players/{yamal_id}",
+            params={"league_id": 140, "season": 2025},
+        )
+        assert profile.status_code == 200
+        profile_json = profile.json()
+        assert profile_json["reliability"]["is_cached"] is True
+        assert profile_json["reliability"]["source"] == "sqlite-cache"
+        assert {opt["season"] for opt in profile_json["available_seasons"]} == {2025, 2026}
+        assert scrape_calls == [2025, 2026]
+
+        comps = client.get("/api/competitions")
+        assert comps.status_code == 200
+        assert comps.json()[0]["league_id"] == 140
+
+        health_after = client.get("/api/health")
+        assert health_after.status_code == 200
+        health_text = health_after.text
+        assert str(tmp_path) not in health_text
+        health_payload = json.loads(health_text)
+        obs = health_payload["observability"]
+        assert obs["cache_hits"] >= 1
+        assert obs["cache_misses"] >= 1
+        assert isinstance(obs["latest_ingestion_at"], str) and obs["latest_ingestion_at"]
+        assert obs["seasons_freshness"]["2025"] is not None
+        assert obs["seasons_freshness"]["2026"] is not None

@@ -10,6 +10,7 @@ from app.ingestion.exceptions import (
     FixtureNotFoundError,
     IngestionError,
     MissingApiKeyError,
+    OptionalDependencyError,
     ProviderAuthError,
     ProviderPlanError,
     ProviderQueryError,
@@ -63,7 +64,7 @@ def _execute_service_call[T](service: ScoutService, fn: Callable[[], T]) -> T:
         raise HTTPException(status_code=429, detail=redact_secret(str(exc), secret)) from exc
     except ProviderPlanError as exc:
         raise HTTPException(status_code=403, detail=redact_secret(str(exc), secret)) from exc
-    except (MissingApiKeyError, ProviderAuthError) as exc:
+    except (MissingApiKeyError, ProviderAuthError, OptionalDependencyError) as exc:
         raise HTTPException(status_code=503, detail=redact_secret(str(exc), secret)) from exc
     except (ProviderTransportError, FixtureNotFoundError, IngestionError) as exc:
         raise HTTPException(status_code=502, detail=redact_secret(str(exc), secret)) from exc

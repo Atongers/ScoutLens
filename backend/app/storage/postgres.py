@@ -27,7 +27,7 @@ POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         params_hash TEXT NOT NULL,
         params_json TEXT NOT NULL DEFAULT '{}',
         payload_json TEXT NOT NULL,
-        source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture')),
+        source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture', 'soccerdata')),
         fetched_at TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (endpoint, params_hash)
@@ -141,6 +141,14 @@ POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE INDEX IF NOT EXISTS idx_ingestion_runs_scope
         ON ingestion_runs (league_id, season, started_at DESC)
     """,
+)
+
+POSTGRES_MIGRATION_STATEMENTS: tuple[str, ...] = (
+    "ALTER TABLE raw_snapshots DROP CONSTRAINT IF EXISTS raw_snapshots_source_check",
+    (
+        "ALTER TABLE raw_snapshots ADD CONSTRAINT raw_snapshots_source_check "
+        "CHECK (source IN ('api-football', 'local-fixture', 'soccerdata'))"
+    ),
 )
 
 _PG_UPSERT_PLAYER_SQL = """
@@ -312,10 +320,12 @@ class PostgresCacheRepository:
         return None
 
     def initialize(self) -> None:
-        """Create schema tables and indexes idempotently."""
+        """Create schema tables, indexes, and constraint migrations idempotently."""
         with self._connection() as conn:
             for statement in POSTGRES_SCHEMA_STATEMENTS:
                 conn.execute(statement)
+            for migration in POSTGRES_MIGRATION_STATEMENTS:
+                conn.execute(migration)
 
     def init_db(self) -> None:
         """Alias for initialize()."""

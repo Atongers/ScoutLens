@@ -154,6 +154,9 @@ class ScoutService:
             and self.settings.has_api_key
         )
 
+    def _uses_remote_provider(self) -> bool:
+        return self._uses_live_provider() or self.settings.data_mode == "soccerdata"
+
     def _has_full_season_snapshot(self, league_id: int, season: int) -> bool:
         full_hash = compute_params_hash({"league": int(league_id), "season": int(season)})
         return (
@@ -168,7 +171,9 @@ class ScoutService:
     ) -> tuple[bool, DataSourceLiteral, bool, list[str]]:
         """Ensure full-season cohort data is cached, respecting live TTL & stale fallback."""
         with self._warm_lock:
-            if not self._uses_live_provider() and self._has_full_season_snapshot(league_id, season):
+            if not self._uses_remote_provider() and self._has_full_season_snapshot(
+                league_id, season
+            ):
                 self.ingestion.record_cache_hit(stale=False)
                 return True, "sqlite-cache", False, []
 
@@ -181,7 +186,7 @@ class ScoutService:
 
     def warm_default_seasons(self) -> None:
         """Pre-warm default La Liga seasons in fixture or keyless auto mode."""
-        if self._uses_live_provider():
+        if self._uses_remote_provider():
             return
         for season in self.settings.default_seasons:
             self._ensure_season_loaded(self.settings.default_league_id, season)
@@ -201,6 +206,8 @@ class ScoutService:
         mode = self.settings.data_mode
         if mode == "fixture":
             response = self.ingestion.fixture_provider.fetch_leagues(league_id=league_id)
+        elif mode == "soccerdata":
+            response = self.ingestion.soccerdata_provider.fetch_leagues(league_id=league_id)
         elif mode == "live":
             if self.ingestion.live_client is None:
                 raise MissingApiKeyError(

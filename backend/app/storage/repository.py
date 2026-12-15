@@ -382,6 +382,51 @@ class SQLiteCacheRepository:
                 self._memory_conn.close()
                 self._memory_conn = None
 
+    @staticmethod
+    def _migrate_raw_snapshots_source_check(conn: sqlite3.Connection) -> None:
+        """Upgrade legacy raw_snapshots CHECK constraints idempotently to allow 'soccerdata'."""
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'raw_snapshots'"
+        ).fetchone()
+        if row is None or "'soccerdata'" in (row["sql"] or ""):
+            return
+
+        # Rebuild raw_snapshots cleanly so existing SQLite caches remain valid without DB drops.
+        conn.execute("DROP TABLE IF EXISTS raw_snapshots_migrated")
+        conn.execute(
+            """
+            CREATE TABLE raw_snapshots_migrated (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                endpoint TEXT NOT NULL,
+                params_hash TEXT NOT NULL,
+                params_json TEXT NOT NULL DEFAULT '{}',
+                payload_json TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture', 'soccerdata')),
+                fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                UNIQUE (endpoint, params_hash)
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO raw_snapshots_migrated (
+                id, endpoint, params_hash, params_json, payload_json, source, fetched_at, created_at
+            )
+            SELECT
+                id, endpoint, params_hash, params_json, payload_json, source, fetched_at, created_at
+            FROM raw_snapshots
+            """
+        )
+        conn.execute("DROP TABLE raw_snapshots")
+        conn.execute("ALTER TABLE raw_snapshots_migrated RENAME TO raw_snapshots")
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_raw_snapshots_lookup
+                ON raw_snapshots (endpoint, params_hash)
+            """
+        )
+
     def initialize(self) -> None:
         """Create schema tables and indexes idempotently with WAL hardening on disk DBs."""
         with self._connection() as conn:
@@ -389,6 +434,7 @@ class SQLiteCacheRepository:
                 conn.execute("PRAGMA journal_mode = WAL")
                 conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(SCHEMA_SQL)
+            self._migrate_raw_snapshots_source_check(conn)
 
     def init_db(self) -> None:
         """Alias for initialize()."""
