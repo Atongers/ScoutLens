@@ -56,6 +56,21 @@ docker compose up --build -d
 - **`auto` mode**: Serves cached SQLite snapshots first; refreshes from API-Football when snapshots expire and falls back to stale cache (or curated local fixtures if uncached) during upstream rate-limit/network outages.
 - **`live` mode**: Queries `https://v3.football.api-sports.io` (`x-apisports-key`) directly and caches payloads locally. Free-tier plans enforce daily request quotas and season access restrictions.
 
+### Option C: Optional `soccerdata` Mode (FBref / Understat — No API Key)
+
+Install the optional extra (`pip install -e ".[soccerdata]"` in `backend/`, or add `.[soccerdata]` in `backend/Dockerfile` for custom images) and configure `.env`:
+
+```dotenv
+SCOUTLENS_DATA_MODE=soccerdata
+SCOUTLENS_SOCCERDATA_LEAGUE=ESP-La Liga
+SCOUTLENS_SOCCERDATA_CACHE_DIR=backend/data/soccerdata
+SCOUTLENS_SOCCERDATA_NO_STORE=false
+SCOUTLENS_SOCCERDATA_ENABLE_UNDERSTAT=true
+```
+
+- **Lazy Demand-Driven Loading**: Startup skips background scraping so boots stay fast; first-time queries fetch full-league FBref tables (`2526` / `2627`), supplement missing `None` fields with Understat, and serve subsequent searches and profiles directly from SQLite/PostgreSQL cache.
+- **Cloudflare & Rate-Limit Caveats**: Upstream sites (`FBref`) frequently enforce **Cloudflare** challenges and request throttling (`HTTP 403` / `429`). Once a season snapshot is cached, `IngestionService` serves expired snapshots cleanly via stale-cache fallback (`reliability.is_stale = true`) if upstream refreshes are blocked. Keep `SCOUTLENS_SOCCERDATA_NO_STORE=false` and avoid aggressive forced refreshes. See [Data Sources & Dictionary](data-source.md) for source comparison and CLI sync usage.
+
 ---
 
 ## 3. Storage Backends: SQLite (Default) vs. Optional PostgreSQL
@@ -129,6 +144,25 @@ Blocked requests return HTTP `429` with `Retry-After`, `X-RateLimit-Limit`, `X-R
 | `SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS` | `2592000` | Freshness window (`30d`) for completed historical seasons |
 
 When live refresh fails with a rate-limit or transport error and an expired cached snapshot already exists, `IngestionService` automatically serves the stale cache (`reliability.is_stale = true`) and logs a warning instead of failing the request.
+
+### Optional `[soccerdata]` Ingestion & Fixture Sync CLI
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `SCOUTLENS_SOCCERDATA_LEAGUE` | `ESP-La Liga` | Target `soccerdata` competition identifier |
+| `SCOUTLENS_SOCCERDATA_CACHE_DIR` | `backend/data/soccerdata` | Local on-disk cache path for `[soccerdata]` downloads (gitignored under `backend/data/`) |
+| `SCOUTLENS_SOCCERDATA_NO_STORE` | `false` | Disable `[soccerdata]` local file cache when set to `true` (leave `false` for politeness) |
+| `SCOUTLENS_SOCCERDATA_ENABLE_UNDERSTAT` | `true` | Enable Understat `None`-field supplement and automatic fallback when FBref fails |
+
+For air-gapped environments or curated fixture refreshes, run the opt-in CLI utility (`backend/app/ingestion/sync_fixtures.py`):
+
+```powershell
+cd backend
+python -m app.ingestion.sync_fixtures --league 140 --seasons 2025 2026 --dry-run
+python -m app.ingestion.sync_fixtures --league 140 --seasons 2025 2026 --output data/synced_fixtures
+```
+
+Outputs are blocked automatically if schema validation, `(player_id, team_id, league_id, season)` grain uniqueness, `0` vs `None`, or consistency checks fail.
 
 ### Structured Logging & Health Observability
 

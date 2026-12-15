@@ -32,6 +32,7 @@ from app.ingestion.exceptions import (
     ProviderRateLimitError,
     ProviderTransportError,
 )
+from app.ingestion.local_fixture import LocalFixtureProvider
 from app.ingestion.service import IngestionService
 from app.ingestion.soccerdata_mapper import (
     canonical_team_key,
@@ -40,6 +41,7 @@ from app.ingestion.soccerdata_mapper import (
     map_soccerdata_position,
 )
 from app.ingestion.soccerdata_provider import SoccerDataProvider, format_soccerdata_season
+from app.ingestion.sync_fixtures import main as sync_fixtures_main
 from app.main import create_app
 from app.schemas.api import HealthObservability, HealthResponse
 from app.schemas.provider import ProviderResponse, RawSnapshot
@@ -940,3 +942,173 @@ def test_fastapi_soccerdata_mode_lazy_startup_health_search_profile_and_missing_
         assert isinstance(obs["latest_ingestion_at"], str) and obs["latest_ingestion_at"]
         assert obs["seasons_freshness"]["2025"] is not None
         assert obs["seasons_freshness"]["2026"] is not None
+
+
+def _build_sync_mock_provider(tmp_path: Path) -> SoccerDataProvider:
+    class _SyncMockProvider(SoccerDataProvider):
+        def fetch_leagues(
+            self, league_id: int = 140, season: int | None = None
+        ) -> ProviderResponse:
+            self._module_loader = lambda: SimpleNamespace(__name__="soccerdata")
+            return super().fetch_leagues(league_id=league_id, season=season)
+
+        def fetch_player_seasons(self, player_id: int | None = None) -> ProviderResponse:
+            self._module_loader = lambda: SimpleNamespace(__name__="soccerdata")
+            return super().fetch_player_seasons(player_id=player_id)
+
+        def fetch_players(
+            self,
+            league_id: int,
+            season: int,
+            search: str | None = None,
+            player_id: int | None = None,
+        ) -> ProviderResponse:
+            tables = _build_full_fbref_tables(format_soccerdata_season(season))
+            self._module_loader = lambda: _make_fake_soccerdata_module(fbref_tables=tables)
+            return super().fetch_players(league_id, season, search=search, player_id=player_id)
+
+    return _SyncMockProvider(
+        settings=Settings(
+            data_mode="soccerdata",
+            db_path=tmp_path / "sync_mock.db",
+            soccerdata_cache_dir=tmp_path / "sd_cache",
+            soccerdata_enable_understat=False,
+        )
+    )
+
+
+def test_sync_fixtures_dry_run_validates_without_writing_files(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out_dir = tmp_path / "dry_run_out"
+    provider = _build_sync_mock_provider(tmp_path)
+
+    exit_code = sync_fixtures_main(
+        ["--league", "140", "--seasons", "2025", "2026", "--output", str(out_dir), "--dry-run"],
+        provider=provider,
+    )
+    assert exit_code == 0
+    assert not out_dir.exists()
+
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["dry_run"] is True
+    assert summary["files_written"] == []
+    assert summary["records_by_season"] == {"2025": 5, "2026": 5}
+
+
+def test_sync_fixtures_writes_valid_json_loadable_by_local_fixture_provider_and_api(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out_dir = tmp_path / "exported_fixtures"
+    provider = _build_sync_mock_provider(tmp_path)
+
+    exit_code = sync_fixtures_main(
+        ["--league", "140", "--seasons", "2025", "2026", "--output", str(out_dir)],
+        provider=provider,
+    )
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["dry_run"] is False
+    assert len(report["files_written"]) == 4
+
+    leagues_json = json.loads((out_dir / "leagues_140.json").read_text(encoding="utf-8"))
+    assert leagues_json["parameters"] == {"id": "140"}
+    assert (out_dir / "players_seasons.json").is_file()
+    assert (out_dir / "players_140_2025.json").is_file()
+    assert (out_dir / "players_140_2026.json").is_file()
+
+    # Load directly with LocalFixtureProvider and verify FastAPI fixture mode boots cleanly.
+    local_provider = LocalFixtureProvider(out_dir)
+    loaded_2025 = local_provider.fetch_players(league_id=140, season=2025)
+    assert loaded_2025.payload["results"] == 4
+
+    app = create_app(
+        Settings(
+            data_mode="fixture",
+            db_path=tmp_path / "exported_app.db",
+            fixtures_dir=out_dir,
+        )
+    )
+    with TestClient(app) as client:
+        comps = client.get("/api/competitions")
+        assert comps.status_code == 200
+        assert comps.json()[0]["league_id"] == 140
+
+        gil_search = client.get("/api/players/search", params={"q": "Gil", "season": 2025})
+        assert gil_search.status_code == 200
+        assert gil_search.json()["total"] == 2
+
+        yamal_id = deterministic_player_id("Lamine Yamal")
+        profile = client.get(f"/api/players/{yamal_id}", params={"league_id": 140, "season": 2025})
+        assert profile.status_code == 200
+        stats_map = {m["key"]: m["raw_value"] for m in profile.json()["metrics"]}
+        assert stats_map["goals_total"] == 0
+        assert stats_map["passes_accuracy"] is None
+
+
+def test_sync_fixtures_blocks_write_on_inconsistent_or_duplicate_payload(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out_dir = tmp_path / "blocked_out"
+
+    class _BadConsistencyProvider(SoccerDataProvider):
+        def fetch_leagues(
+            self, league_id: int = 140, season: int | None = None
+        ) -> ProviderResponse:
+            self._module_loader = lambda: SimpleNamespace(__name__="soccerdata")
+            return super().fetch_leagues(league_id=league_id, season=season)
+
+        def fetch_player_seasons(self, player_id: int | None = None) -> ProviderResponse:
+            self._module_loader = lambda: SimpleNamespace(__name__="soccerdata")
+            return super().fetch_player_seasons(player_id=player_id)
+
+        def fetch_players(
+            self,
+            league_id: int,
+            season: int,
+            search: str | None = None,
+            player_id: int | None = None,
+        ) -> ProviderResponse:
+            tables = _build_full_fbref_tables(format_soccerdata_season(season))
+            # Corrupt shots_on > shots_total to violate domain consistency invariant.
+            tables["shooting"].iloc[0] = (5, 25)
+            self._module_loader = lambda: _make_fake_soccerdata_module(fbref_tables=tables)
+            return super().fetch_players(league_id, season, search=search, player_id=player_id)
+
+    bad_provider = _BadConsistencyProvider(
+        settings=Settings(
+            data_mode="soccerdata",
+            db_path=tmp_path / "bad_sync.db",
+            soccerdata_enable_understat=False,
+        )
+    )
+    exit_code = sync_fixtures_main(
+        ["--league", "140", "--seasons", "2025", "--output", str(out_dir)],
+        provider=bad_provider,
+    )
+    assert exit_code == 2
+    assert "inconsistent_shots" in capsys.readouterr().err
+    assert not out_dir.exists()
+
+
+def test_sync_fixtures_missing_optional_dependency_exits_cleanly(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out_dir = tmp_path / "missing_dep_out"
+    missing_provider = SoccerDataProvider(
+        settings=Settings(data_mode="soccerdata", db_path=tmp_path / "missing_sync.db"),
+        module_loader=lambda: (_ for _ in ()).throw(
+            ModuleNotFoundError("No module named 'soccerdata'", name="soccerdata")
+        ),
+    )
+    exit_code = sync_fixtures_main(
+        ["--league", "140", "--seasons", "2025", "--output", str(out_dir)],
+        provider=missing_provider,
+    )
+    assert exit_code == 1
+    assert "backend[soccerdata]" in capsys.readouterr().err
+    assert not out_dir.exists()
