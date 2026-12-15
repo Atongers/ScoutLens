@@ -138,6 +138,9 @@ _STAT_FIELDS: tuple[str, ...] = (
     "penalty_scored",
     "penalty_missed",
     "penalty_saved",
+    "xg",
+    "npxg",
+    "xa",
 )
 
 
@@ -512,6 +515,28 @@ def extract_fbref_stints(
             "cards_red",
             _to_optional_int(_lookup_value(row, [("Performance", "CrdR"), "crdr"])),
         )
+        _set_if_none(
+            stint,
+            "xg",
+            _to_optional_float(_lookup_value(row, [("Expected", "xG"), "expected_xg", "xg"])),
+        )
+        _set_if_none(
+            stint,
+            "npxg",
+            _to_optional_float(
+                _lookup_value(row, [("Expected", "npxG"), "expected_npxg", "npxg"])
+            ),
+        )
+        _set_if_none(
+            stint,
+            "xa",
+            _to_optional_float(
+                _lookup_value(
+                    row,
+                    [("Expected", "xAG"), ("Expected", "xA"), "expected_xag", "expected_xa", "xag", "xa"],
+                )
+            ),
+        )
 
     for team_name, player_name, row in _extract_team_player_rows(tables.get("shooting")):
         stint = _get_stint(team_name, player_name)
@@ -540,6 +565,18 @@ def extract_fbref_stints(
             "_pk_att",
             _to_optional_int(_lookup_value(row, [("Standard", "PKatt"), "pkatt"])),
         )
+        _set_if_none(
+            stint,
+            "xg",
+            _to_optional_float(_lookup_value(row, [("Expected", "xG"), "expected_xg", "xg"])),
+        )
+        _set_if_none(
+            stint,
+            "npxg",
+            _to_optional_float(
+                _lookup_value(row, [("Expected", "npxG"), "expected_npxg", "npxg"])
+            ),
+        )
 
     for team_name, player_name, row in _extract_team_player_rows(tables.get("passing")):
         stint = _get_stint(team_name, player_name)
@@ -559,6 +596,16 @@ def extract_fbref_stints(
             stint,
             "passes_key",
             _to_optional_int(_lookup_value(row, ["kp", "passes_key"])),
+        )
+        _set_if_none(
+            stint,
+            "xa",
+            _to_optional_float(
+                _lookup_value(
+                    row,
+                    [("Expected", "xAG"), ("Expected", "xA"), "expected_xag", "expected_xa", "xag", "xa"],
+                )
+            ),
         )
 
     for team_name, player_name, row in _extract_team_player_rows(tables.get("defense")):
@@ -732,6 +779,21 @@ def extract_understat_stints(
             "cards_red",
             _to_optional_int(_lookup_value(row, ["red_cards", "crdr"])),
         )
+        _set_if_none(
+            stint,
+            "xg",
+            _to_optional_float(_lookup_value(row, ["xg", "expected_goals"])),
+        )
+        _set_if_none(
+            stint,
+            "npxg",
+            _to_optional_float(_lookup_value(row, ["npxg", "non_penalty_xg"])),
+        )
+        _set_if_none(
+            stint,
+            "xa",
+            _to_optional_float(_lookup_value(row, ["xa", "expected_assists"])),
+        )
     return stints
 
 
@@ -841,6 +903,11 @@ def _stint_to_api_football_stat(
             "scored": stint.get("penalty_scored"),
             "missed": stint.get("penalty_missed"),
             "saved": stint.get("penalty_saved"),
+        },
+        "expected": {
+            "xg": stint.get("xg"),
+            "npxg": stint.get("npxg"),
+            "xa": stint.get("xa"),
         },
     }
 

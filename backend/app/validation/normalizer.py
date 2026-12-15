@@ -335,6 +335,9 @@ def extract_player_season_records(
             fouls = stat_block.get("fouls") if isinstance(stat_block.get("fouls"), dict) else {}
             cards = stat_block.get("cards") if isinstance(stat_block.get("cards"), dict) else {}
             penalty = stat_block.get("penalty") if isinstance(stat_block.get("penalty"), dict) else {}
+            expected = (
+                stat_block.get("expected") if isinstance(stat_block.get("expected"), dict) else {}
+            )
 
             position_raw = _clean_optional_str(games.get("position"))
             position_group, unknown_pos = normalize_position(position_raw)
@@ -405,6 +408,9 @@ def extract_player_season_records(
                 "penalty_saved": parse_optional_int(
                     penalty.get("saved"), "penalty_saved", warnings
                 ),
+                "xg": parse_optional_float(expected.get("xg"), "xg", warnings),
+                "npxg": parse_optional_float(expected.get("npxg"), "npxg", warnings),
+                "xa": parse_optional_float(expected.get("xa"), "xa", warnings),
             }
 
             consistency_warnings = check_non_negativity_and_consistency(parsed_stats)

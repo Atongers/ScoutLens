@@ -30,6 +30,8 @@ export type SampleTier =
 
 export type ChartType = "pizza" | "radar" | "trend" | "bars";
 
+export type ExpectedMetricKey = "xg" | "npxg" | "xa";
+
 export type HiddenGemSignalTier =
   | "strong_signal"
   | "watch_list"

@@ -66,7 +66,9 @@ class _FakePostgresCursor:
     def execute(self, sql: str, params: Any = None) -> _FakePostgresCursor:
         translated = self._translate_sql(sql)
         upper_sql = translated.upper()
-        if upper_sql.startswith("ALTER TABLE RAW_SNAPSHOTS ") and "CONSTRAINT" in upper_sql:
+        if (
+            upper_sql.startswith("ALTER TABLE RAW_SNAPSHOTS ") and "CONSTRAINT" in upper_sql
+        ) or upper_sql.startswith("ALTER TABLE PLAYER_SEASON_STATS ADD COLUMN IF NOT EXISTS"):
             return self
         if params is None:
             self._inner = self._conn.execute(translated)
@@ -122,6 +124,9 @@ def _sample_record(
     minutes: int | None = 1200,
     goals_total: int | None = 0,
     assists: int | None = None,
+    xg: float | None = None,
+    npxg: float | None = None,
+    xa: float | None = None,
 ) -> NormalizedPlayerSeason:
     return NormalizedPlayerSeason(
         player_id=player_id,
@@ -140,6 +145,9 @@ def _sample_record(
         minutes=minutes,
         goals_total=goals_total,
         assists=assists,
+        xg=xg,
+        npxg=npxg,
+        xa=xa,
         source="api-football",
         fetched_at="2026-12-08T12:00:00Z",
         completeness_ratio=0.9,
@@ -255,6 +263,9 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
     assert "UNIQUE (player_id, team_id, league_id, season)" in joined_pg_ddl
     assert "'soccerdata'" in joined_pg_ddl
     assert any("raw_snapshots_source_check" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
+    for col in ("xg", "npxg", "xa"):
+        assert f"{col} DOUBLE PRECISION" in joined_pg_ddl
+        assert any(f"ADD COLUMN IF NOT EXISTS {col}" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
 
     shared = sqlite3.connect(":memory:", check_same_thread=False)
     shared.row_factory = sqlite3.Row
@@ -302,6 +313,9 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
             minutes=0,
             goals_total=0,
             assists=None,
+            xg=0.0,
+            npxg=0.0,
+            xa=None,
         )
         stint_b = _sample_record(
             player_id=101,
@@ -313,6 +327,9 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
             minutes=950,
             goals_total=3,
             assists=2,
+            xg=2.8,
+            npxg=2.0,
+            xa=1.9,
         )
         assert repo.upsert_player_season_stats([stint_a, stint_b]) == 2
         assert repo.has_cached_season(140, 2026) is True
@@ -324,6 +341,13 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
         assert zero_stint.minutes == 0
         assert zero_stint.goals_total == 0
         assert zero_stint.assists is None
+        assert zero_stint.xg == 0.0
+        assert zero_stint.npxg == 0.0
+        assert zero_stint.xa is None
+        active_stint = next(rec for rec in fetched if rec.team_id == 530)
+        assert active_stint.xg == pytest.approx(2.8)
+        assert active_stint.npxg == pytest.approx(2.0)
+        assert active_stint.xa == pytest.approx(1.9)
 
         # Accent-insensitive query_players and cohort retrieval
         search_hits = repo.query_players(league_id=140, season=2026, search="jose")

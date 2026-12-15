@@ -99,6 +99,9 @@ POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         penalty_scored INTEGER,
         penalty_missed INTEGER,
         penalty_saved INTEGER,
+        xg DOUBLE PRECISION,
+        npxg DOUBLE PRECISION,
+        xa DOUBLE PRECISION,
         source TEXT NOT NULL,
         fetched_at TEXT NOT NULL,
         completeness_ratio DOUBLE PRECISION NOT NULL,
@@ -149,6 +152,9 @@ POSTGRES_MIGRATION_STATEMENTS: tuple[str, ...] = (
         "ALTER TABLE raw_snapshots ADD CONSTRAINT raw_snapshots_source_check "
         "CHECK (source IN ('api-football', 'local-fixture', 'soccerdata'))"
     ),
+    "ALTER TABLE player_season_stats ADD COLUMN IF NOT EXISTS xg DOUBLE PRECISION",
+    "ALTER TABLE player_season_stats ADD COLUMN IF NOT EXISTS npxg DOUBLE PRECISION",
+    "ALTER TABLE player_season_stats ADD COLUMN IF NOT EXISTS xa DOUBLE PRECISION",
 )
 
 _PG_UPSERT_PLAYER_SQL = """
@@ -165,6 +171,7 @@ INSERT INTO player_season_stats (
     dribbles_attempts, dribbles_success, dribbles_past,
     fouls_drawn, fouls_committed, cards_yellow, cards_yellowred, cards_red,
     penalty_won, penalty_committed, penalty_scored, penalty_missed, penalty_saved,
+    xg, npxg, xa,
     source, fetched_at, completeness_ratio, missing_fields_json, validation_warnings_json,
     sample_tier, updated_at
 ) VALUES (
@@ -180,6 +187,7 @@ INSERT INTO player_season_stats (
     %(dribbles_attempts)s, %(dribbles_success)s, %(dribbles_past)s,
     %(fouls_drawn)s, %(fouls_committed)s, %(cards_yellow)s, %(cards_yellowred)s, %(cards_red)s,
     %(penalty_won)s, %(penalty_committed)s, %(penalty_scored)s, %(penalty_missed)s, %(penalty_saved)s,
+    %(xg)s, %(npxg)s, %(xa)s,
     %(source)s, %(fetched_at)s, %(completeness_ratio)s, %(missing_fields_json)s, %(validation_warnings_json)s,
     %(sample_tier)s, NOW()
 )
@@ -239,6 +247,9 @@ ON CONFLICT (player_id, team_id, league_id, season) DO UPDATE SET
     penalty_scored = EXCLUDED.penalty_scored,
     penalty_missed = EXCLUDED.penalty_missed,
     penalty_saved = EXCLUDED.penalty_saved,
+    xg = EXCLUDED.xg,
+    npxg = EXCLUDED.npxg,
+    xa = EXCLUDED.xa,
     source = EXCLUDED.source,
     fetched_at = EXCLUDED.fetched_at,
     completeness_ratio = EXCLUDED.completeness_ratio,

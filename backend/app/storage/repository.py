@@ -142,6 +142,9 @@ def _row_to_normalized_player(row: Mapping[str, Any]) -> NormalizedPlayerSeason:
         penalty_scored=row["penalty_scored"],
         penalty_missed=row["penalty_missed"],
         penalty_saved=row["penalty_saved"],
+        xg=row["xg"],
+        npxg=row["npxg"],
+        xa=row["xa"],
         source=row["source"],
         fetched_at=row["fetched_at"],
         completeness_ratio=row["completeness_ratio"],
@@ -215,6 +218,9 @@ def _record_to_row_params(record: NormalizedPlayerSeason) -> dict[str, Any]:
         "penalty_scored": record.penalty_scored,
         "penalty_missed": record.penalty_missed,
         "penalty_saved": record.penalty_saved,
+        "xg": record.xg,
+        "npxg": record.npxg,
+        "xa": record.xa,
         "source": record.source,
         "fetched_at": record.fetched_at,
         "completeness_ratio": record.completeness_ratio,
@@ -238,6 +244,7 @@ INSERT INTO player_season_stats (
     dribbles_attempts, dribbles_success, dribbles_past,
     fouls_drawn, fouls_committed, cards_yellow, cards_yellowred, cards_red,
     penalty_won, penalty_committed, penalty_scored, penalty_missed, penalty_saved,
+    xg, npxg, xa,
     source, fetched_at, completeness_ratio, missing_fields_json, validation_warnings_json,
     sample_tier, updated_at
 ) VALUES (
@@ -253,6 +260,7 @@ INSERT INTO player_season_stats (
     :dribbles_attempts, :dribbles_success, :dribbles_past,
     :fouls_drawn, :fouls_committed, :cards_yellow, :cards_yellowred, :cards_red,
     :penalty_won, :penalty_committed, :penalty_scored, :penalty_missed, :penalty_saved,
+    :xg, :npxg, :xa,
     :source, :fetched_at, :completeness_ratio, :missing_fields_json, :validation_warnings_json,
     :sample_tier, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 )
@@ -312,6 +320,9 @@ ON CONFLICT(player_id, team_id, league_id, season) DO UPDATE SET
     penalty_scored = excluded.penalty_scored,
     penalty_missed = excluded.penalty_missed,
     penalty_saved = excluded.penalty_saved,
+    xg = excluded.xg,
+    npxg = excluded.npxg,
+    xa = excluded.xa,
     source = excluded.source,
     fetched_at = excluded.fetched_at,
     completeness_ratio = excluded.completeness_ratio,
@@ -427,6 +438,19 @@ class SQLiteCacheRepository:
             """
         )
 
+    @staticmethod
+    def _migrate_player_season_stats_expected_columns(conn: sqlite3.Connection) -> None:
+        """Add nullable xG/npxG/xA columns idempotently for existing SQLite databases."""
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(player_season_stats)").fetchall()
+        }
+        if not cols:
+            return
+        for column_name in ("xg", "npxg", "xa"):
+            if column_name not in cols:
+                conn.execute(f"ALTER TABLE player_season_stats ADD COLUMN {column_name} REAL")
+
     def initialize(self) -> None:
         """Create schema tables and indexes idempotently with WAL hardening on disk DBs."""
         with self._connection() as conn:
@@ -435,6 +459,7 @@ class SQLiteCacheRepository:
                 conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(SCHEMA_SQL)
             self._migrate_raw_snapshots_source_check(conn)
+            self._migrate_player_season_stats_expected_columns(conn)
 
     def init_db(self) -> None:
         """Alias for initialize()."""
