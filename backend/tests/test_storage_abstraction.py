@@ -20,7 +20,11 @@ from app.storage import (
     SQLiteCacheRepository,
     create_cache_repository,
 )
-from app.storage.postgres import POSTGRES_SCHEMA_STATEMENTS, redact_database_url
+from app.storage.postgres import (
+    POSTGRES_MIGRATION_STATEMENTS,
+    POSTGRES_SCHEMA_STATEMENTS,
+    redact_database_url,
+)
 from app.storage.schema import REQUIRED_TABLES, SCHEMA_SQL
 
 
@@ -61,6 +65,9 @@ class _FakePostgresCursor:
 
     def execute(self, sql: str, params: Any = None) -> _FakePostgresCursor:
         translated = self._translate_sql(sql)
+        upper_sql = translated.upper()
+        if upper_sql.startswith("ALTER TABLE RAW_SNAPSHOTS ") and "CONSTRAINT" in upper_sql:
+            return self
         if params is None:
             self._inner = self._conn.execute(translated)
         else:
@@ -246,6 +253,8 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
         assert f"CREATE TABLE IF NOT EXISTS {table}" in joined_pg_ddl
     assert "UNIQUE (endpoint, params_hash)" in joined_pg_ddl
     assert "UNIQUE (player_id, team_id, league_id, season)" in joined_pg_ddl
+    assert "'soccerdata'" in joined_pg_ddl
+    assert any("raw_snapshots_source_check" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
 
     shared = sqlite3.connect(":memory:", check_same_thread=False)
     shared.row_factory = sqlite3.Row
@@ -268,6 +277,19 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
         snap = repo.get_raw_snapshot("/players", "abc123")
         assert snap is not None
         assert snap.payload["response"][0]["player"]["id"] == 1
+
+        # Also verify soccerdata snapshot roundtrip
+        repo.save_raw_snapshot(
+            endpoint="/players",
+            params_hash="sd-abc123",
+            payload={"response": []},
+            source="soccerdata",
+            fetched_at="2026-12-10T12:00:00Z",
+            params={"league": 140, "season": 2026},
+        )
+        sd_snap = repo.get_raw_snapshot("/players", "sd-abc123")
+        assert sd_snap is not None
+        assert sd_snap.source == "soccerdata"
 
         # Preserve (player_id, team_id, league_id, season) grain + 0 vs None parity
         stint_a = _sample_record(
