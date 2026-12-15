@@ -58,9 +58,10 @@ docker compose up --build -d
 
 ### Option C: Optional `soccerdata` Mode (FBref / Understat — No API Key)
 
-Install the optional extra (`pip install -e ".[soccerdata]"` in `backend/`, or add `.[soccerdata]` in `backend/Dockerfile` for custom images) and configure `.env`:
+Install the optional extra locally (`pip install -e ".[soccerdata]"` in `backend/`), or pass the build extra in Docker Compose via `SCOUTLENS_DOCKER_EXTRAS=soccerdata` in `.env` (or `postgres,soccerdata` when combining with PostgreSQL), and configure:
 
 ```dotenv
+SCOUTLENS_DOCKER_EXTRAS=soccerdata
 SCOUTLENS_DATA_MODE=soccerdata
 SCOUTLENS_SOCCERDATA_LEAGUE=ESP-La Liga
 SCOUTLENS_SOCCERDATA_CACHE_DIR=backend/data/soccerdata
@@ -84,7 +85,7 @@ ScoutLens uses `CacheRepositoryProtocol` (`backend/app/storage/protocol.py`) and
 
 ### Running the Optional PostgreSQL Profile
 
-1. Ensure the backend runtime environment includes the PostgreSQL driver extra (`pip install -e ".[postgres]"` for non-Docker runs, or extend `backend/Dockerfile` dependency installation with `.[postgres]` if running PostgreSQL in Compose).
+1. Ensure the backend runtime environment includes the PostgreSQL driver extra (`pip install -e ".[postgres]"` for non-Docker runs, or set `SCOUTLENS_DOCKER_EXTRAS=postgres` — or `postgres,soccerdata` — in `.env` before building with Docker Compose).
 2. Configure strong non-default credentials and `DATABASE_URL` in `.env`:
 
 ```dotenv
@@ -201,7 +202,7 @@ Every log record runs through `SecretRedactingFilter` (`backend/app/observabilit
 
 1. **Frontend Proxy (`frontend/nginx.conf`)**:
    - Static React assets are served by Nginx (`try_files $uri $uri/ /index.html`).
-   - `/api/` requests proxy upstream to `http://backend:8000` with `proxy_buffering off` so server-rendered `mplsoccer` PNG charts stream cleanly.
+   - `/api/` requests proxy upstream to `http://backend:8000` with `proxy_buffering off` and `proxy_read_timeout 120s` so server-rendered `mplsoccer` PNG charts stream cleanly and cold `soccerdata` scrapes do not time out at `60s`.
 2. **TLS & Public Exposure**:
    - Terminate HTTPS at a reverse proxy (Caddy, Nginx, Cloudflare Tunnel, or platform ingress) in front of the Nginx `frontend` container on port `80` (mapped to `${FRONTEND_PORT:-8080}`).
    - In production, keep port `8000` private inside the Docker network unless external API consumers require direct backend access.
@@ -217,7 +218,7 @@ Every log record runs through `SecretRedactingFilter` (`backend/app/observabilit
 - **Non-Root Runtime**: `backend/Dockerfile` runs Uvicorn as non-root user `appuser` with writable `/app/backend/data` and `/tmp/matplotlib` directories.
 - **No Tracked Secrets or DB Files**: `.gitignore` and `.dockerignore` exclude `.env`, `.env.*`, `*.db`, `*.sqlite*`, and local virtual environments.
 - **Production Secrets**: Inject `API_KEY` and `DATABASE_URL` via your host's secret store (Fly secrets, Render environment groups, or protected host `.env` outside version control) — never bake credentials into Docker images.
-- **Docker Path Note**: `docker-compose.yml` explicitly sets `SCOUTLENS_DB_PATH=/app/backend/data/scoutlens.db` so SQLite writes strictly inside the non-root mounted volume.
+- **Docker Path & Binding Note**: `docker-compose.yml` explicitly mounts both SQLite (`SCOUTLENS_DB_PATH=/app/backend/data/scoutlens.db`) and `soccerdata` caches (`SCOUTLENS_SOCCERDATA_CACHE_DIR=/app/backend/data/soccerdata`) inside the non-root `scoutlens_sqlite_data` volume, and binds the optional `postgres` port strictly to `127.0.0.1` by default.
 
 ---
 
