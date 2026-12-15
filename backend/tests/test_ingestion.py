@@ -330,7 +330,7 @@ def test_local_fixture_leagues_and_seasons() -> None:
     player_seasons = provider.fetch_player_seasons()
     assert player_seasons.payload["response"] == [2025, 2026]
 
-    mastantuono_seasons = provider.fetch_player_seasons(player_id=411000)
+    mastantuono_seasons = provider.fetch_player_seasons(player_id=449249)
     assert mastantuono_seasons.payload["response"] == [2026]
 
 
@@ -339,14 +339,14 @@ def test_local_fixture_search_short_and_accents() -> None:
 
     gil = provider.fetch_players(league_id=140, season=2026, search="gil")
     assert gil.payload["results"] == 1
-    assert gil.payload["response"][0]["player"]["id"] == 18420
+    assert gil.payload["response"][0]["player"]["id"] == 2061
     assert len(gil.payload["response"][0]["statistics"]) == 2
 
     pau = provider.fetch_players(league_id=140, season=2026, search="PAU")
-    assert any(item["player"]["id"] == 386829 for item in pau.payload["response"])
+    assert any(item["player"]["id"] == 396623 for item in pau.payload["response"])
 
     alvarez = provider.fetch_players(league_id=140, season=2025, search="alvarez")
-    assert any(item["player"]["id"] == 154 for item in alvarez.payload["response"])
+    assert any(item["player"]["id"] == 6009 for item in alvarez.payload["response"])
 
 
 def test_ingestion_service_cache_hit_skips_provider(tmp_path: Path) -> None:
@@ -474,13 +474,13 @@ def test_ingestion_service_short_search_live_or_auto(tmp_path: Path) -> None:
     first = service.ingest_players(league_id=140, season=2026, search="Gil")
     assert seen_queries == [None]
     assert len(first.records) == 2
-    assert all(r.player_id == 18420 for r in first.records)
+    assert all(r.player_id == 2061 for r in first.records)
 
     # Second short search (even for a different <4-char query!) reuses full-league snapshot.
     second = service.ingest_players(league_id=140, season=2026, search="Pau")
     assert seen_queries == [None]
     assert second.is_cached is True
-    assert any(r.player_id == 386829 for r in second.records)
+    assert any(r.player_id == 396623 for r in second.records)
     client.close()
 
 
@@ -510,7 +510,7 @@ def test_ingestion_service_player_id_reuses_full_season_cache(tmp_path: Path) ->
     assert len(requested_params) == 1
 
     # Complete full-season snapshot satisfies player_id queries without extra API calls.
-    gil = service.ingest_players(league_id=140, season=2026, player_id=18420)
+    gil = service.ingest_players(league_id=140, season=2026, player_id=2061)
     assert len(requested_params) == 1
     assert gil.is_cached is True
     assert gil.source == "sqlite-cache"
