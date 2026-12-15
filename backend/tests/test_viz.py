@@ -101,9 +101,9 @@ def test_zero_minute_and_single_season_fallbacks() -> None:
         png = render_player_chart(chart_type, gavi_bundle)  # type: ignore[arg-type]
         _assert_valid_png(png)
 
-    # Single-season player (Franco Mastantuono 411000)
+    # Single-season player (Franco Mastantuono 449249)
     att_2026 = [r for r in by_season[2026] if r.position_group == "Attacker"]
-    mastantuono = next(r for r in att_2026 if r.player_id == 411000)
+    mastantuono = next(r for r in att_2026 if r.player_id == 449249)
     m_bundle = _build_bundle(mastantuono, att_2026)
     single_trend = SeasonTrendPoint(
         season=2026,

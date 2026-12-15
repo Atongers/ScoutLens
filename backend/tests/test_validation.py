@@ -161,9 +161,9 @@ def test_zero_vs_none_and_completeness_ratio() -> None:
 def test_deduplication_same_grain_vs_transfer() -> None:
     dup_low = _build_payload_item(player_id=10, team_id=541, minutes=200, rating=None)
     dup_high = _build_payload_item(player_id=10, team_id=541, minutes=800, rating="7.50")
-    transfer_item = _build_payload_item(player_id=18420, team_id=547, team_name="Girona FC")
+    transfer_item = _build_payload_item(player_id=2061, team_id=547, team_name="Girona FC")
     transfer_item["statistics"].append(
-        _build_payload_item(player_id=18420, team_id=536, team_name="Sevilla FC")["statistics"][0]
+        _build_payload_item(player_id=2061, team_id=536, team_name="Sevilla FC")["statistics"][0]
     )
 
     result = validate_and_normalize_response(
@@ -178,7 +178,7 @@ def test_deduplication_same_grain_vs_transfer() -> None:
     assert kept_dup.minutes == 800
     assert "duplicate_grain:(10,541,140,2026)" in kept_dup.validation_warnings
 
-    transfer_records = [r for r in result.records if r.player_id == 18420]
+    transfer_records = [r for r in result.records if r.player_id == 2061]
     assert {r.team_id for r in transfer_records} == {547, 536}
 
 
@@ -246,7 +246,7 @@ def test_full_la_liga_fixtures_validate_cleanly() -> None:
             )
 
         if season == 2025:
-            fortea = next(r for r in result.records if r.player_id == 395111)
+            fortea = next(r for r in result.records if r.player_id == 443595)
             assert fortea.minutes is None
             assert fortea.sample_tier == "zero_minutes"
             assert fortea.validation_warnings == []
@@ -279,3 +279,35 @@ def test_activity_with_null_minutes_emits_warning() -> None:
     )
     assert len(result.records) == 1
     assert "activity_with_zero_minutes" in result.records[0].validation_warnings
+
+
+def test_fixture_player_ids_and_photo_urls_are_consistent() -> None:
+    provider = LocalFixtureProvider()
+    id_to_names: dict[int, set[str]] = {}
+    name_to_ids: dict[str, set[int]] = {}
+
+    for season in (2025, 2026):
+        payload = provider.fetch_players(league_id=140, season=season).payload
+        for item in payload.get("response", []):
+            player = item["player"]
+            player_id = int(player["id"])
+            player_name = str(player["name"])
+            expected_photo = f"https://media.api-sports.io/football/players/{player_id}.png"
+            assert player["photo"] == expected_photo, (
+                f"Photo mismatch for {player_name} ({season}): "
+                f"{player['photo']} != {expected_photo}"
+            )
+            id_to_names.setdefault(player_id, set()).add(player_name)
+            name_to_ids.setdefault(player_name, set()).add(player_id)
+
+            for stat in item.get("statistics", []):
+                team = stat["team"]
+                team_id = int(team["id"])
+                assert team["logo"] == f"https://media.api-sports.io/football/teams/{team_id}.png"
+
+    assert all(len(names) == 1 for names in id_to_names.values()), (
+        f"ID collisions found across fixtures: {id_to_names}"
+    )
+    assert all(len(ids) == 1 for ids in name_to_ids.values()), (
+        f"Player ID drift across seasons: {name_to_ids}"
+    )

@@ -247,16 +247,16 @@ def test_fixture_cohorts_roles_zero_minutes_and_sparse_nulls() -> None:
     gavi_goals = next(m for m in gavi_res.metrics if m.breakdown.key == "goals_total")
     assert gavi_goals.breakdown.raw_value == 0
 
-    # 2025 Jesús Fortea (395111): minutes=None -> all per_90 & percentile None
+    # 2025 Jesús Fortea (443595): minutes=None -> all per_90 & percentile None
     def_2025 = [r for r in records_by_season[2025] if r.position_group == "Defender"]
-    fortea = next(r for r in def_2025 if r.player_id == 395111)
+    fortea = next(r for r in def_2025 if r.player_id == 443595)
     fortea_res = analyze_player_against_cohort(fortea, def_2025)
     assert fortea_res.peer_group_size == 6
     assert all(m.breakdown.per_90 is None and m.breakdown.percentile is None for m in fortea_res.metrics)
 
-    # 2026 Endrick (284400): passes_accuracy is None -> percentile is None, other metrics populated
+    # 2026 Endrick (377122): passes_accuracy is None -> percentile is None, other metrics populated
     att_2026 = [r for r in records_by_season[2026] if r.position_group == "Attacker"]
-    endrick = next(r for r in att_2026 if r.player_id == 284400)
+    endrick = next(r for r in att_2026 if r.player_id == 377122)
     endrick_res = analyze_player_against_cohort(endrick, att_2026)
     assert endrick_res.peer_group_size == 8
     endrick_acc = next(m for m in endrick_res.metrics if m.breakdown.key == "passes_accuracy")
@@ -266,7 +266,7 @@ def test_fixture_cohorts_roles_zero_minutes_and_sparse_nulls() -> None:
     assert endrick_goals.breakdown.per_90 is not None
     assert endrick_goals.breakdown.percentile is not None
 
-    # 2026 Goalkeepers (Courtois 730, Oblak 54)
+    # 2026 Goalkeepers (Courtois 730, Oblak 29)
     gk_2026 = [r for r in records_by_season[2026] if r.position_group == "Goalkeeper"]
     courtois = next(r for r in gk_2026 if r.player_id == 730)
     courtois_res = analyze_player_against_cohort(courtois, gk_2026)

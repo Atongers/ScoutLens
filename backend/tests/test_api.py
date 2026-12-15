@@ -75,7 +75,7 @@ def test_player_search_short_query_accents_position_and_transfers(tmp_path: Path
         )
         assert gil_resp.status_code == 200
         gil_data = gil_resp.json()
-        gil_rows = [r for r in gil_data["results"] if r["player_id"] == 18420]
+        gil_rows = [r for r in gil_data["results"] if r["player_id"] == 2061]
         assert {r["team_id"] for r in gil_rows} == {547, 536}
 
         # Accent-insensitive search
@@ -113,7 +113,7 @@ def test_player_profile_transfer_disambiguation_and_available_seasons(tmp_path: 
     app = create_app(_fixture_settings(tmp_path))
     with TestClient(app) as client:
         girona = client.get(
-            "/api/players/18420",
+            "/api/players/2061",
             params={"league_id": 140, "season": 2026, "team_id": 547},
         )
         assert girona.status_code == 200
@@ -124,7 +124,7 @@ def test_player_profile_transfer_disambiguation_and_available_seasons(tmp_path: 
         assert len(girona_json["available_seasons"]) >= 3
 
         sevilla = client.get(
-            "/api/players/18420",
+            "/api/players/2061",
             params={"league_id": 140, "season": 2026, "team_id": 536},
         )
         assert sevilla.status_code == 200
@@ -154,9 +154,9 @@ def test_player_profile_zero_minutes_and_sparse_null_semantics(tmp_path: Path) -
         assert by_key["passes_accuracy"]["raw_value"] is None
         assert all(m["per_90"] is None and m["percentile"] is None for m in gavi["metrics"])
 
-        # Endrick (284400) has 285 mins and passes_accuracy=None in 2026
+        # Endrick (377122) has 285 mins and passes_accuracy=None in 2026
         endrick_resp = client.get(
-            "/api/players/284400",
+            "/api/players/377122",
             params={"league_id": 140, "season": 2026},
         )
         assert endrick_resp.status_code == 200
@@ -235,7 +235,7 @@ def test_chart_endpoints_return_png_bytes(tmp_path: Path) -> None:
         assert gavi_chart.content.startswith(b"\x89PNG\r\n\x1a\n")
 
         single_trend = client.get(
-            "/api/players/411000/charts/trend",
+            "/api/players/449249/charts/trend",
             params={"league_id": 140, "season": 2026},
         )
         assert single_trend.status_code == 200
@@ -321,7 +321,7 @@ def test_similarity_and_cluster_endpoints(tmp_path: Path) -> None:
         assert gavi_cl["available"] is False
 
         # Tiny Goalkeeper cohort (n=2) returns available=False for clustering cleanly
-        oblak_resp = client.get("/api/players/54/cluster", params={"season": 2026})
+        oblak_resp = client.get("/api/players/29/cluster", params={"season": 2026})
         assert oblak_resp.status_code == 200
         oblak_cl = oblak_resp.json()
         assert oblak_cl["available"] is False

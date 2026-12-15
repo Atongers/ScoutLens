@@ -13,7 +13,7 @@ from app.validation.pipeline import validate_and_normalize_response
 
 def _make_record(
     *,
-    player_id: int = 18420,
+    player_id: int = 2061,
     team_id: int = 547,
     league_id: int = 140,
     season: int = 2026,
@@ -114,10 +114,10 @@ def test_params_hash_deterministic() -> None:
 def test_upsert_multi_team_and_multi_season_grain(tmp_path: Path) -> None:
     repo = CacheRepository(tmp_path / "grain.db")
     records = [
-        _make_record(player_id=18420, team_id=547, season=2025, minutes=620),
-        _make_record(player_id=18420, team_id=547, season=2026, minutes=310),
+        _make_record(player_id=2061, team_id=547, season=2025, minutes=620),
+        _make_record(player_id=2061, team_id=547, season=2026, minutes=310),
         _make_record(
-            player_id=18420,
+            player_id=2061,
             team_id=536,
             season=2026,
             team_name="Sevilla FC",
@@ -130,9 +130,9 @@ def test_upsert_multi_team_and_multi_season_grain(tmp_path: Path) -> None:
     records[2] = records[2].model_copy(update={"minutes": 455})
     repo.upsert_player_season_stats([records[2]])
 
-    all_gil = repo.get_player_records(player_id=18420, league_id=140)
+    all_gil = repo.get_player_records(player_id=2061, league_id=140)
     assert len(all_gil) == 3
-    sevilla = repo.get_player_records(player_id=18420, league_id=140, season=2026, team_id=536)
+    sevilla = repo.get_player_records(player_id=2061, league_id=140, season=2026, team_id=536)
     assert len(sevilla) == 1
     assert sevilla[0].minutes == 455
 
@@ -181,7 +181,7 @@ def test_query_players_filters(tmp_path: Path) -> None:
 
     alvarez = repo.query_players(league_id=140, season=2025, search="alvarez")
     assert len(alvarez) == 1
-    assert alvarez[0].player_id == 154
+    assert alvarez[0].player_id == 6009
 
     mids_2026 = repo.get_peer_group(league_id=140, season=2026, position_group="Midfielder")
     assert len(mids_2026) == 8
