@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from app.analytics.percentiles import analyze_player_against_cohort
 from app.config import (
     BACKEND_DIR,
     DEFAULT_FIXTURES_DIR,
@@ -1112,3 +1113,276 @@ def test_sync_fixtures_missing_optional_dependency_exits_cleanly(
     assert exit_code == 1
     assert "backend[soccerdata]" in capsys.readouterr().err
     assert not out_dir.exists()
+
+
+def test_sqlite_migrates_legacy_player_season_stats_expected_columns(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy_stats_v040.db"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE player_season_stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_id INTEGER NOT NULL,
+                team_id INTEGER NOT NULL,
+                league_id INTEGER NOT NULL,
+                season INTEGER NOT NULL,
+                player_name TEXT NOT NULL,
+                firstname TEXT,
+                lastname TEXT,
+                age INTEGER,
+                birth_date TEXT,
+                birth_place TEXT,
+                birth_country TEXT,
+                nationality TEXT,
+                height_cm INTEGER,
+                weight_kg INTEGER,
+                injured INTEGER,
+                photo TEXT,
+                team_name TEXT NOT NULL,
+                team_logo TEXT,
+                league_name TEXT NOT NULL,
+                league_country TEXT,
+                league_logo TEXT,
+                position_raw TEXT,
+                position_group TEXT NOT NULL,
+                appearances INTEGER,
+                lineups INTEGER,
+                minutes INTEGER,
+                jersey_number INTEGER,
+                rating REAL,
+                captain INTEGER,
+                sub_in INTEGER,
+                sub_out INTEGER,
+                sub_bench INTEGER,
+                shots_total INTEGER,
+                shots_on INTEGER,
+                goals_total INTEGER,
+                goals_conceded INTEGER,
+                assists INTEGER,
+                saves INTEGER,
+                passes_total INTEGER,
+                passes_key INTEGER,
+                passes_accuracy REAL,
+                tackles_total INTEGER,
+                tackles_blocks INTEGER,
+                tackles_interceptions INTEGER,
+                duels_total INTEGER,
+                duels_won INTEGER,
+                dribbles_attempts INTEGER,
+                dribbles_success INTEGER,
+                dribbles_past INTEGER,
+                fouls_drawn INTEGER,
+                fouls_committed INTEGER,
+                cards_yellow INTEGER,
+                cards_yellowred INTEGER,
+                cards_red INTEGER,
+                penalty_won INTEGER,
+                penalty_committed INTEGER,
+                penalty_scored INTEGER,
+                penalty_missed INTEGER,
+                penalty_saved INTEGER,
+                source TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                completeness_ratio REAL NOT NULL,
+                missing_fields_json TEXT NOT NULL,
+                validation_warnings_json TEXT NOT NULL,
+                sample_tier TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                UNIQUE (player_id, team_id, league_id, season)
+            );
+            INSERT INTO player_season_stats (
+                player_id, team_id, league_id, season,
+                player_name, team_name, league_name,
+                position_group, appearances, lineups, minutes, goals_total,
+                source, fetched_at, completeness_ratio, missing_fields_json, validation_warnings_json, sample_tier
+            ) VALUES (
+                154, 529, 140, 2025,
+                'Legacy Player', 'FC Barcelona', 'La Liga',
+                'Attacker', 10, 8, 720, 4,
+                'local-fixture', '2026-12-01T00:00:00Z', 0.9, '[]', '[]', 'small_sample'
+            );
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    repo = SQLiteCacheRepository(db_path)
+    legacy_rows = repo.get_player_records(player_id=154, league_id=140, season=2025)
+    assert len(legacy_rows) == 1
+    assert legacy_rows[0].xg is None
+    assert legacy_rows[0].npxg is None
+    assert legacy_rows[0].xa is None
+
+    # Upsert with explicit 0.0 and non-null expected stats preserves 0.0 vs None cleanly.
+    upgraded = legacy_rows[0].model_copy(update={"xg": 0.0, "npxg": 0.0, "xa": 2.4})
+    assert repo.upsert_player_season_stats([upgraded]) == 1
+    fetched = repo.get_player_records(player_id=154, league_id=140, season=2025)[0]
+    assert fetched.xg == 0.0
+    assert fetched.npxg == 0.0
+    assert fetched.xa == pytest.approx(2.4)
+
+    # Repeated initialize() must remain idempotent.
+    repo.initialize()
+    assert repo.get_player_records(player_id=154, league_id=140, season=2025)[0].xa == pytest.approx(
+        2.4
+    )
+
+
+def test_soccerdata_expected_metrics_fbref_understat_and_per90_percentiles(
+    tmp_path: Path,
+) -> None:
+    idx = _fbref_index(
+        [
+            ("Barcelona", "Lamine Yamal"),
+            ("Real Madrid", "Kylian Mbappe"),
+            ("Atletico Madrid", "Julian Alvarez"),
+            ("Girona", "Bryan Gil"),
+        ],
+        season_code="2526",
+    )
+    fbref_tables = {
+        "standard": pd.DataFrame(
+            [
+                ("es ESP", "FW", 17, 10, 10, 900, 1, 4, 0, 0, 1, 0, 0.0, 0.0, 4.5),
+                ("fr FRA", "FW", 26, 20, 20, 1800, 12, 3, 2, 2, 1, 0, 10.0, 8.5, np.nan),
+                ("ar ARG", "FW", 25, 10, 10, 900, 3, 2, 0, 0, 1, 0, 3.0, 3.0, np.nan),
+                ("es ESP", "FW", 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.2),
+            ],
+            index=idx,
+            columns=pd.MultiIndex.from_tuples(
+                [
+                    ("", "Nation"),
+                    ("", "Pos"),
+                    ("", "Age"),
+                    ("Playing Time", "MP"),
+                    ("Playing Time", "Starts"),
+                    ("Playing Time", "Min"),
+                    ("Performance", "Gls"),
+                    ("Performance", "Ast"),
+                    ("Performance", "PK"),
+                    ("Performance", "PKatt"),
+                    ("Performance", "CrdY"),
+                    ("Performance", "CrdR"),
+                    ("Expected", "xG"),
+                    ("Expected", "npxG"),
+                    ("Expected", "xAG"),
+                ]
+            ),
+        )
+    }
+    understat_df = pd.DataFrame(
+        [
+            ("F", 10, 900, 1, 4, 20, 18, 1, 0, 5.5, 5.5, 6.0),
+            ("F", 20, 1800, 12, 3, 70, 22, 1, 0, 11.0, 9.0, 4.0),
+        ],
+        index=_fbref_index(
+            [("FC Barcelona", "Lamine Yamal"), ("Real Madrid", "Kylian Mbappe")],
+            season_code="2526",
+        ),
+        columns=[
+            "position",
+            "games",
+            "time",
+            "goals",
+            "assists",
+            "shots",
+            "key_passes",
+            "yellow_cards",
+            "red_cards",
+            "xg",
+            "npxg",
+            "xa",
+        ],
+    )
+
+    provider = SoccerDataProvider(
+        settings=Settings(
+            data_mode="soccerdata",
+            db_path=tmp_path / "sd_xg.db",
+            soccerdata_enable_understat=True,
+        ),
+        module_loader=lambda: _make_fake_soccerdata_module(
+            fbref_tables=fbref_tables,
+            understat_df=understat_df,
+        ),
+    )
+    resp = provider.fetch_players(league_id=140, season=2025)
+    validation = validate_and_normalize_response(
+        resp.payload, source="soccerdata", fetched_at=resp.fetched_at
+    )
+    assert validation.rejected_count == 0
+    assert len(validation.records) == 4
+
+    repo = SQLiteCacheRepository(tmp_path / "sd_xg_persist.db")
+    assert repo.upsert_player_season_stats(validation.records) == 4
+    cohort = repo.get_peer_group(league_id=140, season=2025, position_group="Attacker")
+    by_name = {rec.player_name: rec for rec in cohort}
+
+    yamal = by_name["Lamine Yamal"]
+    mbappe = by_name["Kylian Mbappe"]
+    alvarez = by_name["Julian Alvarez"]
+    gil_zero = by_name["Bryan Gil"]
+
+    # FBref 0.0 NOT overwritten by Understat's 5.5; missing FBref xAG filled by Understat for Mbappe only.
+    assert yamal.xg == 0.0
+    assert yamal.npxg == 0.0
+    assert yamal.xa == pytest.approx(4.5)
+    assert mbappe.xa == pytest.approx(4.0)
+    assert alvarez.xa is None
+
+    # Clean-room per-90 and mid-rank percentiles across active Attacker peers (excludes zero-minute Gil and None xa Alvarez).
+    yamal_analytics = analyze_player_against_cohort(yamal, cohort)
+    yamal_metrics = {m.breakdown.key: m.breakdown for m in yamal_analytics.metrics}
+    assert yamal_metrics["xg"].raw_value == 0.0
+    assert yamal_metrics["xg"].per_90 == 0.0
+    assert yamal_metrics["xg"].percentile == pytest.approx(16.67)
+    assert yamal_metrics["xa"].raw_value == pytest.approx(4.5)
+    assert yamal_metrics["xa"].per_90 == pytest.approx(0.45)
+    # 2 valid peers with xa (Mbappe 0.20/90, Yamal 0.45/90): Yamal is rank 2/2 -> (1 + 0.5) / 2 * 100 = 75.0
+    assert yamal_metrics["xa"].percentile == pytest.approx(75.0)
+
+    gil_analytics = analyze_player_against_cohort(gil_zero, cohort)
+    gil_metrics = {m.breakdown.key: m.breakdown for m in gil_analytics.metrics}
+    assert gil_metrics["xg"].per_90 is None
+    assert gil_metrics["xg"].percentile is None
+
+    # Validate npxg > xg warning and negative xg nullification cleanly without completeness regression.
+    inconsistent_payload = {
+        "response": [
+            {
+                "player": {"id": 999001, "name": "Edge Case"},
+                "statistics": [
+                    {
+                        "team": {"id": 529, "name": "FC Barcelona"},
+                        "league": {"id": 140, "season": 2025, "name": "La Liga"},
+                        "games": {"appearences": 5, "lineups": 5, "minutes": 450, "position": "Attacker"},
+                        "expected": {"xg": 1.0, "npxg": 1.8, "xa": -0.3},
+                    }
+                ],
+            }
+        ]
+    }
+    edge = validate_and_normalize_response(
+        inconsistent_payload,
+        source="soccerdata",
+        fetched_at="2026-12-10T00:00:00Z",
+    )
+    edge_rec = edge.records[0]
+    assert "inconsistent_expected:npxg>xg" in edge_rec.validation_warnings
+    assert "negative_value:xa" in edge_rec.validation_warnings
+    assert edge_rec.xa is None
+
+    # Fixture/API-Football records keep expected metrics as None without penalizing completeness_ratio.
+    local_fixture_rec = LocalFixtureProvider(DEFAULT_FIXTURES_DIR).fetch_players(140, 2025)
+    fixture_norm = validate_and_normalize_response(
+        local_fixture_rec.payload,
+        source="local-fixture",
+        fetched_at=local_fixture_rec.fetched_at,
+    )
+    assert all(rec.xg is None and rec.npxg is None and rec.xa is None for rec in fixture_norm.records)
+    assert all(
+        set(rec.missing_fields).isdisjoint({"xg", "npxg", "xa"})
+        for rec in fixture_norm.records
+    )
