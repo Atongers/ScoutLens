@@ -141,7 +141,7 @@
     },
     {
       "player": {
-        "id": 154,
+        "id": 6009,
         "name": "Julián Álvarez",
         "firstname": "Julián",
         "lastname": "Álvarez",
@@ -151,7 +151,7 @@
         "height": "170 cm",
         "weight": "71 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/154.png"
+        "photo": "https://media.api-sports.io/football/players/6009.png"
       },
       "statistics": [
         {
@@ -173,7 +173,7 @@
     },
     {
       "player": {
-        "id": 184,
+        "id": 183799,
         "name": "Nico Williams",
         "firstname": "Nicholas",
         "lastname": "Williams Arthuer",
@@ -183,7 +183,7 @@
         "height": "181 cm",
         "weight": "67 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/184.png"
+        "photo": "https://media.api-sports.io/football/players/183799.png"
       },
       "statistics": [
         {
@@ -205,7 +205,7 @@
     },
     {
       "player": {
-        "id": 284400,
+        "id": 377122,
         "name": "Endrick",
         "firstname": "Endrick Felipe",
         "lastname": "Moreira de Sousa",
@@ -215,7 +215,7 @@
         "height": "173 cm",
         "weight": "66 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/284400.png"
+        "photo": "https://media.api-sports.io/football/players/377122.png"
       },
       "statistics": [
         {
@@ -237,7 +237,7 @@
     },
     {
       "player": {
-        "id": 411000,
+        "id": 449249,
         "name": "Franco Mastantuono",
         "firstname": "Franco",
         "lastname": "Mastantuono",
@@ -247,7 +247,7 @@
         "height": "177 cm",
         "weight": "70 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/411000.png"
+        "photo": "https://media.api-sports.io/football/players/449249.png"
       },
       "statistics": [
         {
@@ -365,7 +365,7 @@
     },
     {
       "player": {
-        "id": 47380,
+        "id": 182219,
         "name": "Álex Baena",
         "firstname": "Alejandro",
         "lastname": "Baena Rodríguez",
@@ -375,7 +375,7 @@
         "height": "174 cm",
         "weight": "68 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/47380.png"
+        "photo": "https://media.api-sports.io/football/players/182219.png"
       },
       "statistics": [
         {
@@ -397,7 +397,7 @@
     },
     {
       "player": {
-        "id": 47445,
+        "id": 47315,
         "name": "Martín Zubimendi",
         "firstname": "Martín",
         "lastname": "Zubimendi Ibáñez",
@@ -407,7 +407,7 @@
         "height": "181 cm",
         "weight": "74 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/47445.png"
+        "photo": "https://media.api-sports.io/football/players/47315.png"
       },
       "statistics": [
         {
@@ -429,7 +429,7 @@
     },
     {
       "player": {
-        "id": 18420,
+        "id": 2061,
         "name": "Bryan Gil",
         "firstname": "Bryan",
         "lastname": "Gil Salvatierra",
@@ -439,7 +439,7 @@
         "height": "175 cm",
         "weight": "60 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/18420.png"
+        "photo": "https://media.api-sports.io/football/players/2061.png"
       },
       "statistics": [
         {
@@ -508,7 +508,7 @@
     },
     {
       "player": {
-        "id": 386829,
+        "id": 396623,
         "name": "Pau Cubarsí",
         "firstname": "Pau",
         "lastname": "Cubarsí Paredes",
@@ -518,7 +518,7 @@
         "height": "184 cm",
         "weight": "75 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/386829.png"
+        "photo": "https://media.api-sports.io/football/players/396623.png"
       },
       "statistics": [
         {
@@ -540,7 +540,7 @@
     },
     {
       "player": {
-        "id": 747,
+        "id": 2285,
         "name": "Antonio Rüdiger",
         "firstname": "Antonio",
         "lastname": "Rüdiger",
@@ -550,7 +550,7 @@
         "height": "190 cm",
         "weight": "85 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/747.png"
+        "photo": "https://media.api-sports.io/football/players/2285.png"
       },
       "statistics": [
         {
@@ -572,7 +572,7 @@
     },
     {
       "player": {
-        "id": 47274,
+        "id": 47278,
         "name": "Dani Vivian",
         "firstname": "Daniel",
         "lastname": "Vivian Moreno",
@@ -582,7 +582,7 @@
         "height": "184 cm",
         "weight": "79 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/47274.png"
+        "photo": "https://media.api-sports.io/football/players/47278.png"
       },
       "statistics": [
         {
@@ -604,7 +604,7 @@
     },
     {
       "player": {
-        "id": 47438,
+        "id": 47301,
         "name": "Robin Le Normand",
         "firstname": "Robin Aimé Robert",
         "lastname": "Le Normand",
@@ -614,7 +614,7 @@
         "height": "187 cm",
         "weight": "83 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/47438.png"
+        "photo": "https://media.api-sports.io/football/players/47301.png"
       },
       "statistics": [
         {
@@ -636,7 +636,7 @@
     },
     {
       "player": {
-        "id": 47301,
+        "id": 753,
         "name": "Marcos Llorente",
         "firstname": "Marcos",
         "lastname": "Llorente Moreno",
@@ -646,7 +646,7 @@
         "height": "184 cm",
         "weight": "74 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/47301.png"
+        "photo": "https://media.api-sports.io/football/players/753.png"
       },
       "statistics": [
         {
@@ -668,7 +668,7 @@
     },
     {
       "player": {
-        "id": 1627,
+        "id": 918,
         "name": "José Gayà",
         "firstname": "José Luis",
         "lastname": "Gayà Peña",
@@ -678,7 +678,7 @@
         "height": "172 cm",
         "weight": "66 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/1627.png"
+        "photo": "https://media.api-sports.io/football/players/918.png"
       },
       "statistics": [
         {
@@ -700,7 +700,7 @@
     },
     {
       "player": {
-        "id": 395111,
+        "id": 443595,
         "name": "Jesús Fortea",
         "firstname": "Jesús",
         "lastname": "Fortea Tejedo",
@@ -710,7 +710,7 @@
         "height": "179 cm",
         "weight": "71 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/395111.png"
+        "photo": "https://media.api-sports.io/football/players/443595.png"
       },
       "statistics": [
         {
@@ -764,7 +764,7 @@
     },
     {
       "player": {
-        "id": 54,
+        "id": 29,
         "name": "Jan Oblak",
         "firstname": "Jan",
         "lastname": "Oblak",
@@ -774,7 +774,7 @@
         "height": "188 cm",
         "weight": "87 kg",
         "injured": false,
-        "photo": "https://media.api-sports.io/football/players/54.png"
+        "photo": "https://media.api-sports.io/football/players/29.png"
       },
       "statistics": [
         {
