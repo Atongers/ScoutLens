@@ -43,6 +43,8 @@ TRACKED_STAT_FIELDS: tuple[str, ...] = (
     "penalty_saved",
 )
 
+OPTIONAL_EXPECTED_STAT_FIELDS: tuple[str, ...] = ("xg", "npxg", "xa")
+
 
 def deduplicate_warnings(warnings: list[str]) -> list[str]:
     """Deduplicate warning strings while preserving first-seen order."""
@@ -70,7 +72,7 @@ def check_non_negativity_and_consistency(stats: dict[str, Any]) -> list[str]:
     """Run non-negativity, range, and relational consistency checks on mutable stat dict."""
     warnings: list[str] = []
 
-    for field in TRACKED_STAT_FIELDS:
+    for field in (*TRACKED_STAT_FIELDS, *OPTIONAL_EXPECTED_STAT_FIELDS):
         val = stats.get(field)
         if val is not None and val < 0:
             warnings.append(f"negative_value:{field}")
@@ -115,6 +117,11 @@ def check_non_negativity_and_consistency(stats: dict[str, Any]) -> list[str]:
     appearances = stats.get("appearances")
     if lineups is not None and appearances is not None and lineups > appearances:
         warnings.append("inconsistent_games:lineups>appearances")
+
+    xg = stats.get("xg")
+    npxg = stats.get("npxg")
+    if npxg is not None and xg is not None and npxg > xg + 1e-6:
+        warnings.append("inconsistent_expected:npxg>xg")
 
     minutes = stats.get("minutes")
     if (minutes is None or minutes == 0) and appearances is not None and appearances > 0:

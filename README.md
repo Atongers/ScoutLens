@@ -105,6 +105,7 @@ Configure data behavior via `.env` (copy from [`.env.example`](.env.example)):
 | `fixture` *(default for tests)* | Uses curated offline JSON fixtures in `backend/fixtures/` (`La Liga`, seasons `2025` & `2026`). Zero network calls. |        No        |
 | `auto`                            | Uses cached SQLite/PostgreSQL snapshots / offline fixtures, and refreshes from live API-Football with stale-cache fallback when `API_KEY` is configured. |     Optional     |
 | `live`                            | Fetches live data from `https://v3.football.api-sports.io` (`x-apisports-key`) with bounded retry/backoff and differentiated season TTL caching. |        Yes        |
+| `soccerdata`                      | Optional `FBref` + `Understat` ingestion via `[soccerdata]` extra (`SCOUTLENS_SOCCERDATA_LEAGUE`, cache TTL & stale-cache fallback). |        No        |
 
 To enable live API-Football queries:
 
@@ -112,6 +113,14 @@ To enable live API-Football queries:
 API_KEY=your_api_football_key_here
 SCOUTLENS_DATA_MODE=auto
 ```
+
+To use optional `[soccerdata]` ingestion instead (no API key; subject to FBref **Cloudflare**/rate-limit throttling):
+
+```powershell
+pip install -e "backend[soccerdata]"
+```
+
+Set `SCOUTLENS_DATA_MODE=soccerdata` in `.env`, or export validated offline fixtures via `python -m app.ingestion.sync_fixtures --league 140 --seasons 2025 2026` (see [Data Sources & Dictionary](docs/data-source.md)).
 
 > **Note:** Never commit `.env` (already excluded by `.gitignore`). API-Football Free-tier keys enforce daily request limits and season restrictions; switch to `SCOUTLENS_DATA_MODE=fixture` anytime for offline demos or development.
 
@@ -155,7 +164,7 @@ ScoutLens/
 │   │   ├── schemas/            # Pydantic v2 contracts
 │   │   ├── middleware/         # RequestTracing, SecurityHeaders, RateLimit
 │   │   ├── observability/      # Structured JSON/text logging & secret redaction
-│   │   ├── ingestion/          # ApiFootballClient, LocalFixtureProvider, cache TTL
+│   │   ├── ingestion/          # ApiFootballClient, LocalFixtureProvider, SoccerDataProvider & CLI sync
 │   │   ├── storage/            # CacheRepositoryProtocol, SQLite WAL, optional Postgres
 │   │   ├── validation/         # Schema, consistency, dedup & reliability metadata
 │   │   ├── analytics/          # Pure Python/Pandas/NumPy per-90, percentiles & Hidden Gem

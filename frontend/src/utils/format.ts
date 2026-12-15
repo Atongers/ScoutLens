@@ -117,6 +117,8 @@ export function getSourceLabel(source: DataSourceLiteral): string {
       return "La Liga Stats";
     case "api-football":
       return "La Liga Stats";
+    case "soccerdata":
+      return "SoccerData (FBref/Understat)";
   }
 }
 
@@ -152,6 +154,9 @@ const FIELD_LABELS: Record<string, string> = {
   penalty_scored: "Penalties Scored",
   penalty_missed: "Penalties Missed",
   penalty_saved: "Penalties Saved",
+  xg: "Expected Goals (xG)",
+  npxg: "Non-Penalty xG (npxG)",
+  xa: "Expected Assists (xA)",
 };
 
 export function formatFieldName(field: string): string {
@@ -174,6 +179,8 @@ export function getModeLabel(mode: DataMode): string {
       return "Live Data";
     case "auto":
       return "Auto";
+    case "soccerdata":
+      return "SoccerData";
   }
 }
 

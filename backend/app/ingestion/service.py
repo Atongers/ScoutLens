@@ -23,6 +23,7 @@ from app.ingestion.exceptions import (
     redact_secret,
 )
 from app.ingestion.local_fixture import LocalFixtureProvider
+from app.ingestion.soccerdata_provider import SoccerDataProvider
 from app.schemas.player import NormalizedPlayerSeason
 from app.schemas.provider import DataSourceLiteral, RawSnapshot
 from app.storage.protocol import CacheRepositoryProtocol
@@ -55,11 +56,13 @@ class IngestionService:
         cache: CacheRepositoryProtocol,
         live_client: ApiFootballClient | None = None,
         fixture_provider: LocalFixtureProvider | None = None,
+        soccerdata_provider: SoccerDataProvider | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.settings = settings
         self.cache = cache
         self.fixture_provider = fixture_provider or LocalFixtureProvider(settings.fixtures_dir)
+        self.soccerdata_provider = soccerdata_provider or SoccerDataProvider(settings)
         self._clock = clock or (lambda: datetime.now(UTC))
         self._metrics_lock = threading.Lock()
         self._cache_hits = 0
@@ -142,6 +145,12 @@ class IngestionService:
             and self.settings.has_api_key
         )
 
+    def _uses_soccerdata_provider(self) -> bool:
+        return self.settings.data_mode == "soccerdata"
+
+    def _uses_remote_provider(self) -> bool:
+        return self._uses_live_provider() or self._uses_soccerdata_provider()
+
     def _get_ttl_seconds_for_season(self, season: int) -> int:
         if not self.settings.default_seasons:
             return self.settings.cache_ttl_active_season_seconds
@@ -167,7 +176,7 @@ class IngestionService:
 
     def _is_snapshot_expired(self, snapshot: RawSnapshot, season: int) -> bool:
         """Return True when a live/stale snapshot exceeded its season-specific TTL."""
-        if not self._uses_live_provider() and snapshot.source == "local-fixture":
+        if not self._uses_remote_provider() and snapshot.source == "local-fixture":
             return False
         ttl_seconds = self._get_ttl_seconds_for_season(season)
         if ttl_seconds <= 0:
@@ -240,6 +249,15 @@ class IngestionService:
                 season=season,
                 search=search,
                 player_id=player_id,
+            )
+            return response, False, warnings
+
+        if mode == "soccerdata":
+            response = self.soccerdata_provider.fetch_players(
+                league_id=league_id,
+                season=season,
+                search=None,
+                player_id=None,
             )
             return response, False, warnings
 
@@ -316,24 +334,28 @@ class IngestionService:
         """Fetch, validate, and cache player-season statistics with cache-first lookup."""
         cleaned_search = search.strip() if search is not None and search.strip() else None
         uses_live_provider = self._uses_live_provider()
+        uses_soccerdata = self._uses_soccerdata_provider()
         is_short_live_search = (
             cleaned_search is not None
             and len(cleaned_search) < 4
             and uses_live_provider
         )
+        fetch_full_league_snapshot = is_short_live_search or uses_soccerdata
 
-        # In live/auto mode with <4-char search, check full-league snapshot first so we never
-        # call live API with <4 chars and reuse cached league roster across short queries.
+        # In live/auto mode with <4-char search or soccerdata full-league scrapes, cache
+        # at the full league-season grain and filter locally against SQLite/Postgres.
         snapshot_params = self._canonical_players_params(
             league_id=league_id,
             season=season,
-            search=None if is_short_live_search else cleaned_search,
-            player_id=player_id,
+            search=None if fetch_full_league_snapshot else cleaned_search,
+            player_id=None if uses_soccerdata else player_id,
         )
         params_hash = compute_params_hash(snapshot_params)
 
         cached_snapshot = self.cache.get_raw_snapshot("/players", params_hash)
-        reused_full_snapshot = False
+        reused_full_snapshot = uses_soccerdata and (
+            cleaned_search is not None or player_id is not None
+        )
         if cached_snapshot is None and (cleaned_search is not None or player_id is not None):
             full_season_hash = compute_params_hash(
                 self._canonical_players_params(league_id=league_id, season=season)
@@ -437,8 +459,11 @@ class IngestionService:
                 )
 
             failed_source = getattr(exc, "source", None)
-            if failed_source not in ("api-football", "local-fixture"):
-                failed_source = "api-football" if uses_live_provider else "local-fixture"
+            if failed_source not in ("api-football", "local-fixture", "soccerdata"):
+                if uses_soccerdata:
+                    failed_source = "soccerdata"
+                else:
+                    failed_source = "api-football" if uses_live_provider else "local-fixture"
             self.cache.record_ingestion_run(
                 run_id=run_id,
                 league_id=league_id,
@@ -462,12 +487,12 @@ class IngestionService:
             small_threshold=self.settings.small_sample_minutes,
         )
 
-        # Store snapshot under the canonical params actually fetched (full league for short live search).
+        # Store snapshot under the canonical params actually fetched (full league for short live search or soccerdata).
         effective_params = self._canonical_players_params(
             league_id=league_id,
             season=season,
-            search=None if is_short_live_search else cleaned_search,
-            player_id=player_id,
+            search=None if fetch_full_league_snapshot else cleaned_search,
+            player_id=None if uses_soccerdata else player_id,
         )
         effective_hash = compute_params_hash(effective_params)
 
@@ -504,8 +529,8 @@ class IngestionService:
             finished_at=utc_now_iso(),
         )
 
-        # Filter to requested query (e.g. <4-char search after full-league live fetch).
-        if is_short_live_search and cleaned_search is not None:
+        # Filter to requested query (e.g. <4-char search or full-league soccerdata fetch).
+        if fetch_full_league_snapshot and (cleaned_search is not None or player_id is not None):
             result_records = self._query_matching_records(
                 league_id=league_id,
                 season=season,

@@ -30,6 +30,10 @@ DEFAULT_API_RETRY_BASE_DELAY_SECONDS = 0.5
 DEFAULT_API_RETRY_MAX_DELAY_SECONDS = 8.0
 DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS = 86400
 DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS = 2592000
+DEFAULT_SOCCERDATA_LEAGUE = "ESP-La Liga"
+DEFAULT_SOCCERDATA_CACHE_DIR = BACKEND_DIR / "data" / "soccerdata"
+DEFAULT_SOCCERDATA_NO_STORE = False
+DEFAULT_SOCCERDATA_ENABLE_UNDERSTAT = True
 
 LogFormat = Literal["json", "text"]
 DEFAULT_LOG_LEVEL = "INFO"
@@ -37,8 +41,8 @@ DEFAULT_LOG_FORMAT: LogFormat = "json"
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _VALID_LOG_FORMATS = frozenset({"json", "text"})
 
-DataMode = Literal["auto", "fixture", "live"]
-_VALID_DATA_MODES = frozenset({"auto", "fixture", "live"})
+DataMode = Literal["auto", "fixture", "live", "soccerdata"]
+_VALID_DATA_MODES = frozenset({"auto", "fixture", "live", "soccerdata"})
 
 
 class Settings(BaseModel):
@@ -64,6 +68,10 @@ class Settings(BaseModel):
     api_retry_max_delay_seconds: float = DEFAULT_API_RETRY_MAX_DELAY_SECONDS
     cache_ttl_active_season_seconds: int = DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS
     cache_ttl_completed_season_seconds: int = DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS
+    soccerdata_league: str = DEFAULT_SOCCERDATA_LEAGUE
+    soccerdata_cache_dir: Path = DEFAULT_SOCCERDATA_CACHE_DIR
+    soccerdata_no_store: bool = DEFAULT_SOCCERDATA_NO_STORE
+    soccerdata_enable_understat: bool = DEFAULT_SOCCERDATA_ENABLE_UNDERSTAT
     rate_limit_enabled: bool = True
     rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
     rate_limit_window_seconds: int = DEFAULT_RATE_LIMIT_WINDOW_SECONDS
@@ -83,6 +91,14 @@ class Settings(BaseModel):
         cleaned = value.strip().rstrip("/")
         if not cleaned:
             raise ValueError("api_football_base_url must not be empty")
+        return cleaned
+
+    @field_validator("soccerdata_league")
+    @classmethod
+    def _validate_soccerdata_league(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("soccerdata_league must not be empty")
         return cleaned
 
     @field_validator(
@@ -357,6 +373,24 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS,
         "SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS",
     )
+    raw_soccerdata_league = _resolve_env("SCOUTLENS_SOCCERDATA_LEAGUE")
+    soccerdata_league = (
+        DEFAULT_SOCCERDATA_LEAGUE if raw_soccerdata_league is None else raw_soccerdata_league
+    )
+    soccerdata_cache_dir = _resolve_path(
+        _resolve_env("SCOUTLENS_SOCCERDATA_CACHE_DIR"),
+        DEFAULT_SOCCERDATA_CACHE_DIR,
+    )
+    soccerdata_no_store = _parse_bool(
+        _resolve_env("SCOUTLENS_SOCCERDATA_NO_STORE"),
+        DEFAULT_SOCCERDATA_NO_STORE,
+        "SCOUTLENS_SOCCERDATA_NO_STORE",
+    )
+    soccerdata_enable_understat = _parse_bool(
+        _resolve_env("SCOUTLENS_SOCCERDATA_ENABLE_UNDERSTAT"),
+        DEFAULT_SOCCERDATA_ENABLE_UNDERSTAT,
+        "SCOUTLENS_SOCCERDATA_ENABLE_UNDERSTAT",
+    )
     log_level = (_resolve_env("SCOUTLENS_LOG_LEVEL") or DEFAULT_LOG_LEVEL).strip().upper()
     log_format_raw = (_resolve_env("SCOUTLENS_LOG_FORMAT") or DEFAULT_LOG_FORMAT).strip().lower()
     if log_format_raw not in _VALID_LOG_FORMATS:
@@ -384,6 +418,10 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         api_retry_max_delay_seconds=api_retry_max_delay_seconds,
         cache_ttl_active_season_seconds=cache_ttl_active_season_seconds,
         cache_ttl_completed_season_seconds=cache_ttl_completed_season_seconds,
+        soccerdata_league=soccerdata_league,
+        soccerdata_cache_dir=soccerdata_cache_dir,
+        soccerdata_no_store=soccerdata_no_store,
+        soccerdata_enable_understat=soccerdata_enable_understat,
         log_level=log_level,
         log_format=log_format,
     )

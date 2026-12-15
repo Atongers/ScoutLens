@@ -168,6 +168,30 @@ _PENALTY_SAVED = MetricDefinition(
     category="Goalkeeping",
     unit="/90",
 )
+_XG = MetricDefinition(
+    key="xg",
+    label="Expected Goals (xG)",
+    short_label="xG\n/90",
+    category="Attacking",
+    unit="/90",
+    in_wheel=False,
+)
+_NPXG = MetricDefinition(
+    key="npxg",
+    label="Non-Penalty xG (npxG)",
+    short_label="npxG\n/90",
+    category="Attacking",
+    unit="/90",
+    in_wheel=False,
+)
+_XA = MetricDefinition(
+    key="xa",
+    label="Expected Assists (xA)",
+    short_label="xA\n/90",
+    category="Creation",
+    unit="/90",
+    in_wheel=False,
+)
 
 
 def _with_wheel(metric: MetricDefinition, in_wheel: bool) -> MetricDefinition:
@@ -199,6 +223,9 @@ ROLE_METRICS: dict[PositionGroup, tuple[MetricDefinition, ...]] = {
         _with_wheel(_DUELS_WON, False),
         _with_wheel(_CARDS_YELLOW, False),
         _with_wheel(_RATING, False),
+        _with_wheel(_XG, False),
+        _with_wheel(_NPXG, False),
+        _with_wheel(_XA, False),
     ),
     "Midfielder": (
         _with_wheel(_GOALS, True),
@@ -213,6 +240,9 @@ ROLE_METRICS: dict[PositionGroup, tuple[MetricDefinition, ...]] = {
         _with_wheel(_FOULS_COMMITTED, False),
         _with_wheel(_CARDS_YELLOW, False),
         _with_wheel(_RATING, False),
+        _with_wheel(_XG, False),
+        _with_wheel(_NPXG, False),
+        _with_wheel(_XA, False),
     ),
     "Defender": (
         _with_wheel(_TACKLES_TOTAL, True),
@@ -227,6 +257,9 @@ ROLE_METRICS: dict[PositionGroup, tuple[MetricDefinition, ...]] = {
         _with_wheel(_ASSISTS, False),
         _with_wheel(_CARDS_YELLOW, False),
         _with_wheel(_RATING, False),
+        _with_wheel(_XG, False),
+        _with_wheel(_NPXG, False),
+        _with_wheel(_XA, False),
     ),
     "Goalkeeper": (
         _with_wheel(_SAVES, True),
@@ -250,6 +283,9 @@ ROLE_METRICS: dict[PositionGroup, tuple[MetricDefinition, ...]] = {
         _with_wheel(_FOULS_COMMITTED, True),
         _with_wheel(_CARDS_YELLOW, False),
         _with_wheel(_RATING, False),
+        _with_wheel(_XG, False),
+        _with_wheel(_NPXG, False),
+        _with_wheel(_XA, False),
     ),
 }
 

@@ -55,3 +55,21 @@ class ProviderTransportError(IngestionError):
 
 class FixtureNotFoundError(IngestionError):
     """Raised when local fixture directory or fixture JSON files are missing/corrupt."""
+
+
+class OptionalDependencyError(IngestionError, ImportError):
+    """Raised when an optional ingestion extra (e.g. [soccerdata]) is not installed."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        package: str,
+        source: str = "unknown",
+        endpoint: str = "",
+    ) -> None:
+        self.package = package
+        self.message = message
+        self.source = source
+        self.endpoint = endpoint
+        ImportError.__init__(self, message, name=package)

@@ -31,7 +31,7 @@ def test_v040_health_observability_and_cache_counters(api_client) -> None:
     assert payload["status"] == "ok"
     assert payload["mode"] == "fixture"
     assert payload["cache_ready"] is True
-    assert payload["version"] == "0.4.0"
+    assert payload["version"] == "0.4.1"
 
     obs = payload["observability"]
     assert obs["storage_backend"] == "sqlite"

@@ -13,6 +13,7 @@ Configured via `SCOUTLENS_DATA_MODE` in `.env` (see [`.env.example`](../.env.exa
 | `fixture` | Reads curated JSON fixtures in `backend/fixtures/` and caches normalized rows in SQLite | Never | Automated `pytest`, CI, offline demos |
 | `auto` *(default)* | Serves cached SQLite records first; queries API-Football v3 when `API_KEY` is set, falling back to fixtures on missing key or Free-plan/auth/rate-limit errors | Cache miss only | Local development & interactive usage |
 | `live` | Queries API-Football v3 directly (still reading/writing SQLite cache); surfaces provider errors without silent fixture fallback | Cache miss only | Live quota-monitored ingestion |
+| `soccerdata` | Optional `FBref` (primary) + `Understat` (supplement/fallback) ingestion via `[soccerdata]` extra; lazy demand-driven caching with TTL & stale-cache fallback | Cache miss / expired TTL | Keyless full-season La Liga ingestion |
 
 ---
 
@@ -29,6 +30,76 @@ Configured via `SCOUTLENS_DATA_MODE` in `.env` (see [`.env.example`](../.env.exa
   - **Search Minimum Length**: Live `/players` search queries require at least 4 characters (`search >= 4`). Shorter queries (`< 4` chars) are served from cached full-season records.
   - **Pagination Guard**: Merges pages using `paging.current` / `paging.total` up to `max_pages` and stops cleanly on stagnant pagination, marking truncated results explicitly.
   - **Free-Tier Season Limits**: Free API-Football plans enforce daily request quotas and restrict access to certain seasons. Switch to `SCOUTLENS_DATA_MODE=fixture` whenever offline or constrained by plan limits.
+
+---
+
+## 2A. Optional Provider: `soccerdata` (`FBref` + `Understat`)
+
+ScoutLens supports an optional `[soccerdata]` ingestion extra (`backend/app/ingestion/soccerdata_provider.py`, `backend/app/ingestion/soccerdata_mapper.py`) that loads La Liga player-season tables without an API-Football key while keeping all analytics, percentiles, validation, and Hidden Gem scoring 100% clean-room in-repo.
+
+### Installation & Runtime Settings
+
+Base installs and default Docker builds omit `soccerdata` to stay lightweight. Install the optional extra when needed:
+
+```powershell
+# From backend/
+pip install -e ".[soccerdata]"
+
+# Or from repository root
+pip install -e "backend[soccerdata]"
+```
+
+Configure in `.env` (see [`.env.example`](../.env.example)):
+
+```dotenv
+SCOUTLENS_DATA_MODE=soccerdata
+SCOUTLENS_SOCCERDATA_LEAGUE=ESP-La Liga
+SCOUTLENS_SOCCERDATA_CACHE_DIR=backend/data/soccerdata
+SCOUTLENS_SOCCERDATA_NO_STORE=false
+SCOUTLENS_SOCCERDATA_ENABLE_UNDERSTAT=true
+```
+
+- **Lazy Startup**: FastAPI startup does not scrape upstream pages; seasons are fetched on demand when searched or viewed and stored in `raw_snapshots` + `player_season_stats`.
+- **Two-Source Merge Strategy**:
+  - **FBref (Primary)**: Pulls 7 seasonal tables (`standard`, `shooting`, `passing`, `defense`, `possession`, `misc`, `keepers`) mapped onto `(player_id, team_id, league_id, season)` stints (`2025` -> `2526`, `2026` -> `2627`).
+  - **Understat (`None`-Only Supplement & Fallback)**: Fills only fields that are `None` in FBref (never overwrites observed `0` / `0.0`), and acts as an automatic fallback if FBref raises a transport or block error when `SCOUTLENS_SOCCERDATA_ENABLE_UNDERSTAT=true`.
+- **Deterministic 32-Bit Cross-Season IDs**: Names are accent-folded and club aliases normalized (`"FC Barcelona"` and `"Barcelona"` resolve identically) into stable synthetic `player_id` (`1_000_000_000`–`1_899_999_999`) and `team_id` (`2_000_000_000`–`2_098_999_999`) values so multi-season trends and mid-season transfers remain aligned.
+- **Missing Extra Safety**: Starting the server in `fixture` mode works without `[soccerdata]`. If `SCOUTLENS_DATA_MODE=soccerdata` runs without the extra installed, cold API requests fail cleanly with HTTP `503` and an actionable install message (`OptionalDependencyError`).
+
+### API-Football v3 vs. `soccerdata` Comparison
+
+| Dimension | API-Football v3 (`live` / `auto`) | `soccerdata` (`FBref` + `Understat`) |
+| :--- | :--- | :--- |
+| **API Key** | Required (`API_KEY` header `x-apisports-key`) | Not required |
+| **Granularity & Transfers** | Native `(player_id, team_id, league_id, season)` stints | Preserved identically via club-per-stint extraction |
+| **Match Ratings & Birth Bio** | Included when reported | `rating`, `birth.*`, `height`, `weight`, and `sub_*` stay `None` |
+| **Failure / Throttling Modes** | HTTP `429` quota / Free-plan season limits | HTTP `403` / `429` Cloudflare anti-bot challenges |
+| **Offline Determinism** | `fixture` JSON + SQLite/Postgres cache | SQLite/Postgres cache TTL + optional CLI fixture sync |
+
+### Politeness, Rate-Limit & Cloudflare Caveats
+
+- Upstream sports sites (especially FBref) actively enforce rate limits and **Cloudflare** anti-bot challenges (`HTTP 403` / `429`), which ScoutLens translates into `ProviderRateLimitError` (`HTTP 429`) when uncached.
+- Keep `SCOUTLENS_SOCCERDATA_NO_STORE=false` and preserve cache TTL windows (`SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS` / `SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS`) so ScoutLens respects upstream hosts and serves expired snapshots via stale-cache fallback (`reliability.is_stale = true`, warning `stale_cache_fallback:...`) during blocks.
+- Automated `pytest` and CI workflows must **never** scrape live sites; all automated tests mock `soccerdata` DataFrames offline.
+
+### Offline CLI Fixture Sync Utility
+
+Generate or validate API-Football-compatible fixture JSONs explicitly from `soccerdata` using [`backend/app/ingestion/sync_fixtures.py`](../backend/app/ingestion/sync_fixtures.py):
+
+```powershell
+cd backend
+
+# Validate without writing files (safe dry-run)
+python -m app.ingestion.sync_fixtures --league 140 --seasons 2025 2026 --dry-run
+
+# Export to the gitignored staging directory (default: backend/data/synced_fixtures)
+python -m app.ingestion.sync_fixtures --league 140 --seasons 2025 2026
+
+# Explicitly overwrite curated offline fixtures (only after reviewing changes)
+python -m app.ingestion.sync_fixtures --league 140 --seasons 2025 2026 --output fixtures
+```
+
+Before writing any JSON file, `sync_fixtures` runs `validate_and_normalize_response` across **all** requested seasons and blocks disk writes on rejected records, duplicate grains, negative counts, or domain consistency violations (`--allow-warnings` overrides non-rejected warnings if explicitly desired).
 
 ---
 
@@ -102,10 +173,17 @@ All 34 fields preserve `0` vs `None` strictly and contribute to `completeness_ra
 | **Discipline** | `fouls_drawn`, `fouls_committed`, `cards_yellow`, `cards_yellowred`, `cards_red` | count (`int`) |
 | **Penalties** | `penalty_won`, `penalty_committed`, `penalty_scored`, `penalty_missed`, `penalty_saved` | count (`int`) |
 
+### Optional Expected Metrics (`OPTIONAL_EXPECTED_STAT_FIELDS`)
+Populated when running in `soccerdata` mode (`FBref` / `Understat`) and kept strictly `None` (`—`) for API-Football v3 / core offline fixtures without penalizing `completeness_ratio`:
+
+| Category | Fields | Unit / Type |
+| :--- | :--- | :--- |
+| **Expected** | `xg`, `npxg`, `xa` | expected count (`float \| None`) |
+
 ### Provenance & Reliability Fields
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `source` | `"api-football" \| "local-fixture" \| "sqlite-cache"` | Data origin for the response |
+| `source` | `"api-football" \| "local-fixture" \| "sqlite-cache" \| "soccerdata"` | Data origin for the response |
 | `fetched_at` | `str` (ISO-8601 UTC) | Timestamp when the raw snapshot was ingested |
 | `completeness_ratio` | `float` (`0.0–1.0`) | Fraction of the 34 tracked fields that are non-`None` |
 | `missing_fields` | `list[str]` | Names of tracked fields currently `None` |
@@ -117,4 +195,5 @@ All 34 fields preserve `0` vs `None` strictly and contribute to `completeness_ra
 ## 7. Licensing, Attribution & Privacy Hygiene
 
 - Users running in `live` or `auto` mode with an API-Football key must comply with API-Football's Terms of Service, rate limits, and redistribution rules.
-- Cached SQLite databases (`*.db`, `backend/data/`) and `.env` files are excluded from Git via `.gitignore` and must never be committed or redistributed.
+- Users enabling optional `[soccerdata]` ingestion (`FBref` / `Understat`) are responsible for complying with upstream Terms of Service, `robots` / politeness intervals, and non-abusive caching policies.
+- Cached SQLite databases (`*.db`, `backend/data/`, including `backend/data/soccerdata/`) and `.env` files are excluded from Git via `.gitignore` and must never be committed or redistributed.

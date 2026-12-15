@@ -28,7 +28,7 @@ def _settings(tmp_path: Path, **overrides: object) -> Settings:
 
 
 def test_dynamic_version_resolution_and_openapi_sync(tmp_path: Path) -> None:
-    assert get_app_version() == "0.4.0"
+    assert get_app_version() == "0.4.1"
     missing_pyproject = tmp_path / "missing_pyproject.toml"
     # Test explicit missing path falls back safely when a custom path does not exist.
     assert get_app_version(missing_pyproject) == FALLBACK_APP_VERSION
@@ -38,11 +38,11 @@ def test_dynamic_version_resolution_and_openapi_sync(tmp_path: Path) -> None:
     assert get_app_version(custom_pyproject) == "9.8.7"
 
     app = create_app(_settings(tmp_path))
-    assert app.version == "0.4.0"
+    assert app.version == "0.4.1"
     with TestClient(app) as client:
         openapi = client.get("/openapi.json")
         assert openapi.status_code == 200
-        assert openapi.json()["info"]["version"] == "0.4.0"
+        assert openapi.json()["info"]["version"] == "0.4.1"
 
 
 def test_logging_settings_env_parsing_and_validation(

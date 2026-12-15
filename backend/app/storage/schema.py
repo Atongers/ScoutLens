@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS raw_snapshots (
     params_hash TEXT NOT NULL,
     params_json TEXT NOT NULL DEFAULT '{}',
     payload_json TEXT NOT NULL,
-    source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture')),
+    source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture', 'soccerdata')),
     fetched_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     UNIQUE (endpoint, params_hash)
@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS player_season_stats (
     penalty_scored INTEGER,
     penalty_missed INTEGER,
     penalty_saved INTEGER,
+    xg REAL,
+    npxg REAL,
+    xa REAL,
     source TEXT NOT NULL,
     fetched_at TEXT NOT NULL,
     completeness_ratio REAL NOT NULL,
