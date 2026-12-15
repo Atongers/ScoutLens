@@ -95,6 +95,11 @@ class NormalizedPlayerSeason(BaseModel):
     penalty_missed: int | None = None
     penalty_saved: int | None = None
 
+    # Expected metrics (optional, populated by soccerdata)
+    xg: float | None = None
+    npxg: float | None = None
+    xa: float | None = None
+
     # Provenance & validation
     source: DataSourceLiteral
     fetched_at: str
