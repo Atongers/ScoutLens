@@ -1,7 +1,7 @@
 {
   "get": "leagues",
   "parameters": {
-    "id": 140
+    "id": "140"
   },
   "errors": [],
   "results": 1,
