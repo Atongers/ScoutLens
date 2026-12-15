@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+### Added
+- **Optional `[soccerdata]` Extra, Config & Provider Scaffold**: Added optional `soccerdata>=1.8.0` dependency group in `backend/pyproject.toml`, `SCOUTLENS_DATA_MODE=soccerdata` and `SCOUTLENS_SOCCERDATA_*` settings in `backend/app/config.py` and `.env.example`, lazy `OptionalDependencyError` handling, and `SoccerDataProvider` scaffold implementing `FootballDataProvider` ([#46](https://github.com/Atongers/ScoutLens/issues/46), [#51](https://github.com/Atongers/ScoutLens/pull/51)).
+- **FBref & Understat Adapter Mapper**: Added pure-Python/Pandas `soccerdata_mapper.py` converting 7 FBref tables (`standard`, `shooting`, `passing`, `defense`, `possession`, `misc`, `keepers`) plus Understat (`None`-only supplement and automatic fallback on FBref errors) with deterministic 32-bit cross-season player/team IDs, preserved transfer grain, and strict `0` vs `None` semantics ([#47](https://github.com/Atongers/ScoutLens/issues/47), [#52](https://github.com/Atongers/ScoutLens/pull/52)).
+- **Cache-First TTL, Stale Fallback & Storage Migration**: Wired `SoccerDataProvider` into `IngestionService`, `ScoutService`, and `/api/health` (lazy startup with zero boot scraping, full-league snapshot caching, differentiated active/completed season TTLs, stale-cache fallback on blocks/outages, and HTTP `503` missing-extra error handling), alongside idempotent SQLite/PostgreSQL `raw_snapshots` `CHECK` constraint migrations ([#48](https://github.com/Atongers/ScoutLens/issues/48), [#53](https://github.com/Atongers/ScoutLens/pull/53)).
+- **Offline CLI Fixture Sync, Hermetic Tests & Docs**: Added opt-in CLI utility `python -m app.ingestion.sync_fixtures` with pre-write validation blocking and `--dry-run`, added offline unit & E2E verification (`tests/e2e/test_v041_soccerdata.py`), and documented `[soccerdata]` setup, Cloudflare/rate-limit caveats, and source comparison in `docs/data-source.md`, `docs/deployment.md`, and `README.md` ([#49](https://github.com/Atongers/ScoutLens/issues/49), [#54](https://github.com/Atongers/ScoutLens/pull/54)).
+- **Non-Breaking Optional Expected Metrics (`xG`, `npxG`, `xA`)**: Added nullable `xg`, `npxg`, `xa` columns with idempotent SQLite/PostgreSQL `ADD COLUMN` migrations, relational/non-negativity validation without penalizing API-Football/fixture completeness, clean-room per-90 rates and peer percentiles (`in_wheel=False`), and UI field labels ([#50](https://github.com/Atongers/ScoutLens/issues/50), [#55](https://github.com/Atongers/ScoutLens/pull/55)).
+
+### Fixed
+- **Fixture JSON Consistency**: Normalized `backend/fixtures/leagues_140.json` `parameters.id` to `"140"` and aligned cross-season player ages across `2025` and `2026` La Liga fixture snapshots ([#45](https://github.com/Atongers/ScoutLens/pull/45)).
+- **Docker Compose & Container Hardening**: Added `ARG INSTALL_EXTRAS` (`SCOUTLENS_DOCKER_EXTRAS`) for optional `[postgres]`/`[soccerdata]` container builds, mounted `/app/backend/data/soccerdata` inside the non-root `appuser` volume, removed duplicate `tsc` in `frontend/Dockerfile`, added proxy-bypassing container healthchecks, raised Nginx `/api/` `proxy_read_timeout` to `120s`, and bound optional PostgreSQL ports to `127.0.0.1` by default ([#56](https://github.com/Atongers/ScoutLens/pull/56)).
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

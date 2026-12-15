@@ -7,7 +7,7 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as distribution_version
 from pathlib import Path
 
-FALLBACK_APP_VERSION = "0.4.0"
+FALLBACK_APP_VERSION = "0.4.1"
 PACKAGE_NAME = "scoutlens-backend"
 _DEFAULT_PYPROJECT_PATH = Path(__file__).resolve().parent.parent / "pyproject.toml"
 

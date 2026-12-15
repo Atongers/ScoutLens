@@ -181,7 +181,7 @@ Every log record runs through `SecretRedactingFilter` (`backend/app/observabilit
   "status": "ok",
   "mode": "fixture",
   "cache_ready": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "observability": {
     "storage_backend": "sqlite",
     "cache_hits": 4,

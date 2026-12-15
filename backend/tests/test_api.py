@@ -31,7 +31,7 @@ def test_health_competitions_and_seasons(tmp_path: Path) -> None:
         assert health_payload["status"] == "ok"
         assert health_payload["mode"] == "fixture"
         assert health_payload["cache_ready"] is True
-        assert health_payload["version"] == "0.4.0"
+        assert health_payload["version"] == "0.4.1"
         obs = health_payload["observability"]
         assert obs["storage_backend"] == "sqlite"
         assert isinstance(obs["cache_hits"], int)

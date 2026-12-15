@@ -124,7 +124,7 @@ def test_provider_and_health_schemas_accept_soccerdata_literals() -> None:
     health = HealthResponse(
         mode="soccerdata",
         cache_ready=True,
-        version="0.4.0",
+        version="0.4.1",
         observability=HealthObservability(storage_backend="sqlite"),
     )
     assert health.mode == "soccerdata"
