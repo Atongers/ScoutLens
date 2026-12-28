@@ -91,17 +91,33 @@ def test_raw_snapshot_roundtrip_and_upsert(tmp_path: Path) -> None:
         endpoint="/players",
         params_hash=params_hash,
         payload={"results": 2, "response": [{"id": 1}, {"id": 2}]},
-        source="api-football",
+        source="local-fixture",
         fetched_at="2026-11-27T16:00:00Z",
     )
-    updated = repo.get_raw_snapshot("/players", params_hash)
+    updated = repo.get_raw_snapshot("/players", params_hash, source="local-fixture")
     assert updated is not None
     assert updated.payload["results"] == 2
-    assert updated.source == "api-football"
+    assert updated.source == "local-fixture"
+
+    # Different source with the same (endpoint, params_hash) coexists cleanly.
+    repo.save_raw_snapshot(
+        endpoint="/players",
+        params_hash=params_hash,
+        payload={"results": 3, "response": [{"id": 10}, {"id": 20}, {"id": 30}]},
+        source="api-football",
+        fetched_at="2026-11-27T17:00:00Z",
+    )
+    live_snap = repo.get_raw_snapshot("/players", params_hash, source="api-football")
+    assert live_snap is not None
+    assert live_snap.payload["results"] == 3
+    assert live_snap.source == "api-football"
+    fixture_still_intact = repo.get_raw_snapshot("/players", params_hash, source="local-fixture")
+    assert fixture_still_intact is not None
+    assert fixture_still_intact.payload["results"] == 2
 
     with sqlite3.connect(db_file) as conn:
         count = conn.execute("SELECT COUNT(*) FROM raw_snapshots").fetchone()[0]
-    assert count == 1
+    assert count == 2
 
 
 def test_params_hash_deterministic() -> None:
@@ -224,3 +240,153 @@ def test_ingestion_runs_audit_log(tmp_path: Path) -> None:
     assert latest["run_id"] == "run-2"
     assert latest["status"] == "fallback"
     assert latest["records_upserted"] == 25
+
+
+def test_sqlite_source_isolation_and_replace_pruning(tmp_path: Path) -> None:
+    repo = CacheRepository(tmp_path / "source_iso.db")
+    fixture_rec = _make_record(player_id=133609, team_id=529, season=2026, minutes=1000).model_copy(
+        update={"source": "local-fixture", "goals_total": 0, "assists": None}
+    )
+    live_rec = _make_record(player_id=133609, team_id=529, season=2026, minutes=1200).model_copy(
+        update={"source": "api-football", "goals_total": 5, "assists": 3}
+    )
+    stale_live_rec = _make_record(player_id=999, team_id=541, season=2026, minutes=200).model_copy(
+        update={"source": "api-football", "player_name": "Stale Player"}
+    )
+
+    assert repo.upsert_player_season_stats([fixture_rec, live_rec, stale_live_rec]) == 3
+    assert len(repo.query_players(league_id=140, season=2026, source="local-fixture")) == 1
+    assert len(repo.query_players(league_id=140, season=2026, source="api-football")) == 2
+    assert repo.get_season_player_counts(league_id=140, source="local-fixture") == {2026: 1}
+    assert repo.get_season_player_counts(league_id=140, source="api-football") == {2026: 2}
+
+    # Replacing api-football prunes stale_live_rec without touching local-fixture rows.
+    assert repo.replace_season_source_stats(140, 2026, "api-football", [live_rec]) == 1
+    api_rows = repo.query_players(league_id=140, season=2026, source="api-football")
+    assert [r.player_id for r in api_rows] == [133609]
+    assert api_rows[0].goals_total == 5
+
+    fx_rows = repo.query_players(league_id=140, season=2026, source="local-fixture")
+    assert [r.player_id for r in fx_rows] == [133609]
+    assert fx_rows[0].goals_total == 0
+    assert fx_rows[0].assists is None
+
+
+def test_sqlite_migrates_legacy_unique_constraints_preserving_data(tmp_path: Path) -> None:
+    db_file = tmp_path / "legacy_unique.db"
+    with sqlite3.connect(db_file) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE raw_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                endpoint TEXT NOT NULL,
+                params_hash TEXT NOT NULL,
+                params_json TEXT NOT NULL DEFAULT '{}',
+                payload_json TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture')),
+                fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                UNIQUE (endpoint, params_hash)
+            );
+            CREATE TABLE player_season_stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_id INTEGER NOT NULL,
+                team_id INTEGER NOT NULL,
+                league_id INTEGER NOT NULL,
+                season INTEGER NOT NULL,
+                player_name TEXT NOT NULL,
+                firstname TEXT,
+                lastname TEXT,
+                age INTEGER,
+                birth_date TEXT,
+                birth_place TEXT,
+                birth_country TEXT,
+                nationality TEXT,
+                height_cm INTEGER,
+                weight_kg INTEGER,
+                injured INTEGER,
+                photo TEXT,
+                team_name TEXT NOT NULL,
+                team_logo TEXT,
+                league_name TEXT NOT NULL,
+                league_country TEXT,
+                league_logo TEXT,
+                position_raw TEXT,
+                position_group TEXT NOT NULL,
+                appearances INTEGER,
+                lineups INTEGER,
+                minutes INTEGER,
+                jersey_number INTEGER,
+                rating REAL,
+                captain INTEGER,
+                sub_in INTEGER,
+                sub_out INTEGER,
+                sub_bench INTEGER,
+                shots_total INTEGER,
+                shots_on INTEGER,
+                goals_total INTEGER,
+                goals_conceded INTEGER,
+                assists INTEGER,
+                saves INTEGER,
+                passes_total INTEGER,
+                passes_key INTEGER,
+                passes_accuracy REAL,
+                tackles_total INTEGER,
+                tackles_blocks INTEGER,
+                tackles_interceptions INTEGER,
+                duels_total INTEGER,
+                duels_won INTEGER,
+                dribbles_attempts INTEGER,
+                dribbles_success INTEGER,
+                dribbles_past INTEGER,
+                fouls_drawn INTEGER,
+                fouls_committed INTEGER,
+                cards_yellow INTEGER,
+                cards_yellowred INTEGER,
+                cards_red INTEGER,
+                penalty_won INTEGER,
+                penalty_committed INTEGER,
+                penalty_scored INTEGER,
+                penalty_missed INTEGER,
+                penalty_saved INTEGER,
+                source TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                completeness_ratio REAL NOT NULL,
+                missing_fields_json TEXT NOT NULL,
+                validation_warnings_json TEXT NOT NULL,
+                sample_tier TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                UNIQUE (player_id, team_id, league_id, season)
+            );
+            INSERT INTO raw_snapshots (endpoint, params_hash, params_json, payload_json, source, fetched_at)
+            VALUES ('/players', 'h1', '{}', '{"response":[]}', 'local-fixture', '2026-12-01T00:00:00Z');
+            INSERT INTO player_season_stats (
+                player_id, team_id, league_id, season, player_name, team_name, league_name,
+                position_group, minutes, goals_total, assists, source, fetched_at,
+                completeness_ratio, missing_fields_json, validation_warnings_json, sample_tier
+            ) VALUES (
+                133609, 529, 140, 2026, 'Pedri', 'FC Barcelona', 'La Liga',
+                'Midfielder', 900, 0, NULL, 'local-fixture', '2026-12-01T00:00:00Z',
+                0.9, '["assists"]', '[]', 'sufficient'
+            );
+            """
+        )
+
+    repo = CacheRepository(db_file)
+    assert repo.is_ready() is True
+
+    # Legacy row survived intact with strict 0 vs None semantics.
+    legacy = repo.get_player_records(133609, 140, 2026, source="local-fixture")
+    assert len(legacy) == 1
+    assert legacy[0].goals_total == 0
+    assert legacy[0].assists is None
+
+    # New api-football row with same (player_id, team_id, league_id, season) coexists cleanly.
+    live_copy = legacy[0].model_copy(update={"source": "api-football", "goals_total": 4})
+    repo.upsert_player_season_stats([live_copy])
+    assert len(repo.get_player_records(133609, 140, 2026)) == 2
+
+    # Same params_hash for soccerdata snapshot also inserts cleanly after CHECK + UNIQUE rebuild.
+    repo.save_raw_snapshot("/players", "h1", {"response": []}, "soccerdata", "2026-12-10T00:00:00Z")
+    assert repo.get_raw_snapshot("/players", "h1", source="local-fixture") is not None
+    assert repo.get_raw_snapshot("/players", "h1", source="soccerdata") is not None

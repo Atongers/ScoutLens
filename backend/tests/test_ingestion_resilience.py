@@ -81,6 +81,7 @@ def _live_settings(
     data_mode: str = "live",
     active_ttl: int = 86400,
     completed_ttl: int = 2592000,
+    cooldown_seconds: int = 300,
 ) -> Settings:
     return Settings(
         api_key=SecretStr("super-secret-resilience-key"),
@@ -92,6 +93,7 @@ def _live_settings(
         api_retry_max_delay_seconds=4.0,
         cache_ttl_active_season_seconds=active_ttl,
         cache_ttl_completed_season_seconds=completed_ttl,
+        auto_fallback_cooldown_seconds=cooldown_seconds,
     )
 
 
@@ -372,4 +374,199 @@ def test_resilience_settings_env_parsing_and_validation(
 
     monkeypatch.setenv("SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS", "0.1")
     with pytest.raises(ValueError, match="api_retry_max_delay_seconds"):
+        get_settings(use_dotenv=False)
+
+
+def test_switching_data_mode_isolates_cache_and_cohorts(tmp_path: Path) -> None:
+    db_path = tmp_path / "mode_switch.db"
+    cache = CacheRepository(db_path)
+
+    try:
+        # Step 1: Seed local-fixture mode.
+        fx_settings = Settings(
+            data_mode="fixture",
+            db_path=db_path,
+            fixtures_dir=DEFAULT_FIXTURES_DIR,
+        )
+        fx_ingestion = IngestionService(fx_settings, cache)
+        fx_service = ScoutService(fx_settings, cache, fx_ingestion)
+        fx_search = fx_service.search_players(q="Pedri", league_id=140, season=2026)
+        assert fx_search.total == 1
+        assert fx_search.source == "local-fixture"
+
+        # Step 2: Switch to live mode on the SAME SQLite DB -> must NOT serve local-fixture cache!
+        live_calls = 0
+
+        def handler(_: httpx.Request) -> httpx.Response:
+            nonlocal live_calls
+            live_calls += 1
+            return httpx.Response(
+                200,
+                json=_player_envelope(player_id=133609, name="Pedri", season=2026, goals_total=7),
+            )
+
+        live_settings = _live_settings(tmp_path, data_mode="live", active_ttl=3600)
+        live_settings = live_settings.model_copy(update={"db_path": db_path})
+        live_client = ApiFootballClient(
+            api_key=live_settings.get_api_key_value(),
+            max_retries=0,
+            transport=httpx.MockTransport(handler),
+        )
+        live_ingestion = IngestionService(live_settings, cache, live_client=live_client)
+        live_service = ScoutService(live_settings, cache, live_ingestion)
+        try:
+            live_search = live_service.search_players(q="", league_id=140, season=2026)
+            assert live_calls == 1
+            assert live_search.total == 1
+            assert live_search.source == "api-football"
+
+            # Profile & cohort must see only api-football data (no duplicate fixture Pedri).
+            profile = live_service.get_player_profile(player_id=133609, league_id=140, season=2026)
+            assert profile.reliability.peer_group_size == 1
+            goals_metric = next(m for m in profile.metrics if m.key == "goals_total")
+            assert goals_metric.raw_value == 7
+
+            # Fixture rows remain completely intact when switching back to fixture mode.
+            fx_again = fx_service.search_players(q="Pedri", league_id=140, season=2026)
+            assert fx_again.is_cached is True
+            assert fx_again.total == 1
+            fx_profile = fx_service.get_player_profile(player_id=133609, league_id=140, season=2026)
+            assert fx_profile.reliability.peer_group_size >= 7
+        finally:
+            live_client.close()
+    finally:
+        cache.close()
+
+
+def test_auto_mode_fallback_cooldown_prevents_cache_poisoning(tmp_path: Path) -> None:
+    now_ref = [datetime.now(UTC)]
+    state = {"fail": True}
+    live_calls = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal live_calls
+        live_calls += 1
+        if state["fail"]:
+            return httpx.Response(503, json={})
+        return httpx.Response(
+            200,
+            json=_player_envelope(player_id=133609, name="Pedri", season=2026, goals_total=9),
+        )
+
+    settings = _live_settings(
+        tmp_path,
+        data_mode="auto",
+        active_ttl=86400,
+        cooldown_seconds=300,
+    )
+    cache = CacheRepository(settings.db_path)
+    live_client = ApiFootballClient(
+        api_key=settings.get_api_key_value(),
+        max_retries=0,
+        transport=httpx.MockTransport(handler),
+    )
+    service = IngestionService(settings, cache, live_client=live_client, clock=lambda: now_ref[0])
+
+    try:
+        # Attempt 1: live fails -> falls back to local-fixture, enters 300s cooldown.
+        first = service.ingest_players(league_id=140, season=2026)
+        assert live_calls == 1
+        assert first.fallback_used is True
+        assert first.source == "local-fixture"
+        assert first.data_source == "local-fixture"
+
+        # Attempt 2 (within cooldown): serves fixture without burning live API calls.
+        now_ref[0] += timedelta(seconds=60)
+        second = service.ingest_players(league_id=140, season=2026)
+        assert live_calls == 1
+        assert second.fallback_used is True
+        assert "auto_fallback_cooldown_active" in second.warnings
+
+        # Attempt 3 (after cooldown expires): automatically retries live and switches cleanly!
+        state["fail"] = False
+        now_ref[0] += timedelta(seconds=241)
+        third = service.ingest_players(league_id=140, season=2026)
+        assert live_calls == 2
+        assert third.fallback_used is False
+        assert third.source == "api-football"
+        assert third.data_source == "api-football"
+        assert len(third.records) == 1
+        assert third.records[0].goals_total == 9
+
+        # Subsequent call hits fresh api-football cache.
+        fourth = service.ingest_players(league_id=140, season=2026)
+        assert live_calls == 2
+        assert fourth.is_cached is True
+        assert fourth.data_source == "api-football"
+    finally:
+        live_client.close()
+        cache.close()
+
+
+def test_leagues_metadata_source_isolation_and_ttl_stale_fallback(tmp_path: Path) -> None:
+    now_ref = [datetime.now(UTC)]
+    state = {"fail": False}
+    live_calls = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal live_calls
+        live_calls += 1
+        if state["fail"]:
+            return httpx.Response(503, json={})
+        return httpx.Response(
+            200,
+            json={
+                "errors": [],
+                "response": [
+                    {
+                        "league": {"id": 140, "name": "La Liga Live", "logo": None},
+                        "country": {"name": "Spain"},
+                        "seasons": [{"year": 2025, "current": False}, {"year": 2026, "current": True}],
+                    }
+                ],
+            },
+        )
+
+    db_path = tmp_path / "leagues_iso.db"
+    cache = CacheRepository(db_path)
+    try:
+        # Seed fixture metadata first.
+        fx_settings = Settings(data_mode="fixture", db_path=db_path, fixtures_dir=DEFAULT_FIXTURES_DIR)
+        fx_service = ScoutService(fx_settings, cache, IngestionService(fx_settings, cache))
+        assert fx_service.get_competitions()[0].league_name == "La Liga"
+
+        # Switch to live mode with 60s TTL -> must fetch live metadata instead of fixture metadata.
+        live_settings = _live_settings(tmp_path, data_mode="live", active_ttl=60).model_copy(
+            update={"db_path": db_path}
+        )
+        live_client = ApiFootballClient(
+            api_key=live_settings.get_api_key_value(),
+            max_retries=0,
+            transport=httpx.MockTransport(handler),
+        )
+        live_ingestion = IngestionService(
+            live_settings, cache, live_client=live_client, clock=lambda: now_ref[0]
+        )
+        live_service = ScoutService(live_settings, cache, live_ingestion)
+        try:
+            assert live_service.get_competitions()[0].league_name == "La Liga Live"
+            assert live_calls == 1
+
+            # After TTL expires and upstream returns 503 -> serve stale live metadata instead of fixture.
+            now_ref[0] += timedelta(seconds=120)
+            state["fail"] = True
+            assert live_service.get_competitions()[0].league_name == "La Liga Live"
+            assert live_calls == 2
+        finally:
+            live_client.close()
+    finally:
+        cache.close()
+
+
+def test_auto_fallback_cooldown_env_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS", "120")
+    assert get_settings(use_dotenv=False).auto_fallback_cooldown_seconds == 120
+
+    monkeypatch.setenv("SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS", "-5")
+    with pytest.raises(ValueError, match="SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS"):
         get_settings(use_dotenv=False)
