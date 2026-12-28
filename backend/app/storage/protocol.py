@@ -33,8 +33,13 @@ class CacheRepositoryProtocol(Protocol):
         """Return True when all required cache tables exist."""
         ...
 
-    def get_raw_snapshot(self, endpoint: str, params_hash: str) -> RawSnapshot | None:
-        """Fetch a cached raw API snapshot by (endpoint, params_hash)."""
+    def get_raw_snapshot(
+        self,
+        endpoint: str,
+        params_hash: str,
+        source: str | None = None,
+    ) -> RawSnapshot | None:
+        """Fetch a cached raw API snapshot by (endpoint, params_hash) and optional source."""
         ...
 
     def save_raw_snapshot(
@@ -46,11 +51,21 @@ class CacheRepositoryProtocol(Protocol):
         fetched_at: str,
         params: dict[str, Any] | None = None,
     ) -> None:
-        """Insert or update a raw JSON snapshot keyed by (endpoint, params_hash)."""
+        """Insert or update a raw JSON snapshot keyed by (endpoint, params_hash, source)."""
         ...
 
     def upsert_player_season_stats(self, records: list[NormalizedPlayerSeason]) -> int:
-        """Upsert normalized player-season records at (player_id, team_id, league_id, season) grain."""
+        """Upsert normalized player-season records at (player_id, team_id, league_id, season, source) grain."""
+        ...
+
+    def replace_season_source_stats(
+        self,
+        league_id: int,
+        season: int,
+        source: str,
+        records: list[NormalizedPlayerSeason],
+    ) -> int:
+        """Atomically replace all rows for (league_id, season, source) to prune stale entries."""
         ...
 
     def query_players(
@@ -59,8 +74,9 @@ class CacheRepositoryProtocol(Protocol):
         season: int | None = None,
         search: str | None = None,
         position_group: str | None = None,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
-        """Query cached player-season records with optional season, search, and position filters."""
+        """Query cached player-season records with optional season, search, position, and source filters."""
         ...
 
     def get_player_records(
@@ -69,8 +85,9 @@ class CacheRepositoryProtocol(Protocol):
         league_id: int = 140,
         season: int | None = None,
         team_id: int | None = None,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
-        """Fetch all cached records for a specific player across seasons/teams."""
+        """Fetch all cached records for a specific player across seasons/teams and optional source."""
         ...
 
     def get_peer_group(
@@ -78,16 +95,26 @@ class CacheRepositoryProtocol(Protocol):
         league_id: int,
         season: int,
         position_group: str,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
         """Return all cached records in a (league_id, season, position_group) cohort."""
         ...
 
-    def get_season_player_counts(self, league_id: int = 140) -> dict[int, int]:
-        """Return distinct player counts per season for a league."""
+    def get_season_player_counts(
+        self,
+        league_id: int = 140,
+        source: str | None = None,
+    ) -> dict[int, int]:
+        """Return distinct player counts per season for a league and optional source."""
         ...
 
-    def has_cached_season(self, league_id: int, season: int) -> bool:
-        """Return True if at least one player record exists for (league_id, season)."""
+    def has_cached_season(
+        self,
+        league_id: int,
+        season: int,
+        source: str | None = None,
+    ) -> bool:
+        """Return True if at least one player record exists for (league_id, season) and optional source."""
         ...
 
     def record_ingestion_run(

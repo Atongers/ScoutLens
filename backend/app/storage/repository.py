@@ -264,7 +264,7 @@ INSERT INTO player_season_stats (
     :source, :fetched_at, :completeness_ratio, :missing_fields_json, :validation_warnings_json,
     :sample_tier, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 )
-ON CONFLICT(player_id, team_id, league_id, season) DO UPDATE SET
+ON CONFLICT(player_id, team_id, league_id, season, source) DO UPDATE SET
     player_name = excluded.player_name,
     firstname = excluded.firstname,
     lastname = excluded.lastname,
@@ -394,15 +394,22 @@ class SQLiteCacheRepository:
                 self._memory_conn = None
 
     @staticmethod
-    def _migrate_raw_snapshots_source_check(conn: sqlite3.Connection) -> None:
-        """Upgrade legacy raw_snapshots CHECK constraints idempotently to allow 'soccerdata'."""
+    def _migrate_raw_snapshots_table(conn: sqlite3.Connection) -> None:
+        """Upgrade legacy raw_snapshots constraints idempotently for soccerdata and source grain."""
         row = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'raw_snapshots'"
         ).fetchone()
-        if row is None or "'soccerdata'" in (row["sql"] or ""):
+        table_sql = row["sql"] or "" if row is not None else ""
+        if (
+            row is None
+            or (
+                "'soccerdata'" in table_sql
+                and "UNIQUE (endpoint, params_hash, source)" in table_sql
+            )
+        ):
             return
 
-        # Rebuild raw_snapshots cleanly so existing SQLite caches remain valid without DB drops.
+        # Rebuild raw_snapshots cleanly so existing SQLite caches upgrade without DB drops.
         conn.execute("DROP TABLE IF EXISTS raw_snapshots_migrated")
         conn.execute(
             """
@@ -415,7 +422,7 @@ class SQLiteCacheRepository:
                 source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture', 'soccerdata')),
                 fetched_at TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                UNIQUE (endpoint, params_hash)
+                UNIQUE (endpoint, params_hash, source)
             )
             """
         )
@@ -434,7 +441,7 @@ class SQLiteCacheRepository:
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_raw_snapshots_lookup
-                ON raw_snapshots (endpoint, params_hash)
+                ON raw_snapshots (endpoint, params_hash, source)
             """
         )
 
@@ -451,6 +458,131 @@ class SQLiteCacheRepository:
             if column_name not in cols:
                 conn.execute(f"ALTER TABLE player_season_stats ADD COLUMN {column_name} REAL")
 
+    @staticmethod
+    def _migrate_player_season_stats_source_unique(conn: sqlite3.Connection) -> None:
+        """Upgrade legacy player_season_stats UNIQUE constraint idempotently to include source."""
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'player_season_stats'"
+        ).fetchone()
+        table_sql = row["sql"] or "" if row is not None else ""
+        if row is None or "UNIQUE (player_id, team_id, league_id, season, source)" in table_sql:
+            return
+
+        # Rebuild table in place after expected-column migration so every existing row is preserved.
+        cols = [
+            str(col_row["name"])
+            for col_row in conn.execute("PRAGMA table_info(player_season_stats)").fetchall()
+        ]
+        col_list = ", ".join(cols)
+        conn.execute("DROP TABLE IF EXISTS player_season_stats_migrated")
+        conn.execute(
+            """
+            CREATE TABLE player_season_stats_migrated (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_id INTEGER NOT NULL,
+                team_id INTEGER NOT NULL,
+                league_id INTEGER NOT NULL,
+                season INTEGER NOT NULL,
+                player_name TEXT NOT NULL,
+                firstname TEXT,
+                lastname TEXT,
+                age INTEGER,
+                birth_date TEXT,
+                birth_place TEXT,
+                birth_country TEXT,
+                nationality TEXT,
+                height_cm INTEGER,
+                weight_kg INTEGER,
+                injured INTEGER,
+                photo TEXT,
+                team_name TEXT NOT NULL,
+                team_logo TEXT,
+                league_name TEXT NOT NULL,
+                league_country TEXT,
+                league_logo TEXT,
+                position_raw TEXT,
+                position_group TEXT NOT NULL,
+                appearances INTEGER,
+                lineups INTEGER,
+                minutes INTEGER,
+                jersey_number INTEGER,
+                rating REAL,
+                captain INTEGER,
+                sub_in INTEGER,
+                sub_out INTEGER,
+                sub_bench INTEGER,
+                shots_total INTEGER,
+                shots_on INTEGER,
+                goals_total INTEGER,
+                goals_conceded INTEGER,
+                assists INTEGER,
+                saves INTEGER,
+                passes_total INTEGER,
+                passes_key INTEGER,
+                passes_accuracy REAL,
+                tackles_total INTEGER,
+                tackles_blocks INTEGER,
+                tackles_interceptions INTEGER,
+                duels_total INTEGER,
+                duels_won INTEGER,
+                dribbles_attempts INTEGER,
+                dribbles_success INTEGER,
+                dribbles_past INTEGER,
+                fouls_drawn INTEGER,
+                fouls_committed INTEGER,
+                cards_yellow INTEGER,
+                cards_yellowred INTEGER,
+                cards_red INTEGER,
+                penalty_won INTEGER,
+                penalty_committed INTEGER,
+                penalty_scored INTEGER,
+                penalty_missed INTEGER,
+                penalty_saved INTEGER,
+                xg REAL,
+                npxg REAL,
+                xa REAL,
+                source TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                completeness_ratio REAL NOT NULL,
+                missing_fields_json TEXT NOT NULL,
+                validation_warnings_json TEXT NOT NULL,
+                sample_tier TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                UNIQUE (player_id, team_id, league_id, season, source)
+            )
+            """
+        )
+        conn.execute(
+            f"INSERT INTO player_season_stats_migrated ({col_list}) "
+            f"SELECT {col_list} FROM player_season_stats"
+        )
+        conn.execute("DROP TABLE player_season_stats")
+        conn.execute("ALTER TABLE player_season_stats_migrated RENAME TO player_season_stats")
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_player_stats_cohort
+                ON player_season_stats (league_id, season, position_group, source)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_player_stats_player
+                ON player_season_stats (player_id, league_id, season, source)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_player_stats_source
+                ON player_season_stats (league_id, season, source)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_player_stats_name
+                ON player_season_stats (player_name COLLATE NOCASE)
+            """
+        )
+
     def initialize(self) -> None:
         """Create schema tables and indexes idempotently with WAL hardening on disk DBs."""
         with self._connection() as conn:
@@ -458,8 +590,9 @@ class SQLiteCacheRepository:
                 conn.execute("PRAGMA journal_mode = WAL")
                 conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(SCHEMA_SQL)
-            self._migrate_raw_snapshots_source_check(conn)
+            self._migrate_raw_snapshots_table(conn)
             self._migrate_player_season_stats_expected_columns(conn)
+            self._migrate_player_season_stats_source_unique(conn)
 
     def init_db(self) -> None:
         """Alias for initialize()."""
@@ -467,25 +600,43 @@ class SQLiteCacheRepository:
 
     def is_ready(self) -> bool:
         """Return True when all required cache tables exist."""
+        placeholders = ", ".join("?" for _ in REQUIRED_TABLES)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?, ?)",
+                f"SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ({placeholders})",
                 REQUIRED_TABLES,
             ).fetchall()
             present = {row["name"] for row in rows}
             return all(tbl in present for tbl in REQUIRED_TABLES)
 
-    def get_raw_snapshot(self, endpoint: str, params_hash: str) -> RawSnapshot | None:
-        """Fetch a cached raw API snapshot by (endpoint, params_hash)."""
+    def get_raw_snapshot(
+        self,
+        endpoint: str,
+        params_hash: str,
+        source: str | None = None,
+    ) -> RawSnapshot | None:
+        """Fetch a cached raw API snapshot by (endpoint, params_hash) and optional source."""
         with self._connection() as conn:
-            row = conn.execute(
-                """
-                SELECT id, endpoint, params_hash, params_json, payload_json, source, fetched_at, created_at
-                FROM raw_snapshots
-                WHERE endpoint = ? AND params_hash = ?
-                """,
-                (endpoint, params_hash),
-            ).fetchone()
+            if source is not None:
+                row = conn.execute(
+                    """
+                    SELECT id, endpoint, params_hash, params_json, payload_json, source, fetched_at, created_at
+                    FROM raw_snapshots
+                    WHERE endpoint = ? AND params_hash = ? AND source = ?
+                    """,
+                    (endpoint, params_hash, source),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT id, endpoint, params_hash, params_json, payload_json, source, fetched_at, created_at
+                    FROM raw_snapshots
+                    WHERE endpoint = ? AND params_hash = ?
+                    ORDER BY fetched_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (endpoint, params_hash),
+                ).fetchone()
             if row is None:
                 return None
             return RawSnapshot(
@@ -508,7 +659,7 @@ class SQLiteCacheRepository:
         fetched_at: str,
         params: dict[str, Any] | None = None,
     ) -> None:
-        """Insert or update a raw JSON snapshot keyed by (endpoint, params_hash)."""
+        """Insert or update a raw JSON snapshot keyed by (endpoint, params_hash, source)."""
         params_json = json.dumps(params or {}, sort_keys=True, ensure_ascii=True, default=str)
         payload_json = json.dumps(payload, ensure_ascii=False)
         with self._connection() as conn:
@@ -517,10 +668,9 @@ class SQLiteCacheRepository:
                 INSERT INTO raw_snapshots (
                     endpoint, params_hash, params_json, payload_json, source, fetched_at
                 ) VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(endpoint, params_hash) DO UPDATE SET
+                ON CONFLICT(endpoint, params_hash, source) DO UPDATE SET
                     params_json = excluded.params_json,
                     payload_json = excluded.payload_json,
-                    source = excluded.source,
                     fetched_at = excluded.fetched_at,
                     created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                 """,
@@ -528,11 +678,30 @@ class SQLiteCacheRepository:
             )
 
     def upsert_player_season_stats(self, records: list[NormalizedPlayerSeason]) -> int:
-        """Upsert normalized player-season records at the (player_id, team_id, league_id, season) grain."""
+        """Upsert normalized player-season records at (player_id, team_id, league_id, season, source) grain."""
         if not records:
             return 0
         rows_to_upsert = [_record_to_row_params(record) for record in records]
         with self._connection() as conn:
+            conn.executemany(_UPSERT_PLAYER_SQL, rows_to_upsert)
+        return len(records)
+
+    def replace_season_source_stats(
+        self,
+        league_id: int,
+        season: int,
+        source: str,
+        records: list[NormalizedPlayerSeason],
+    ) -> int:
+        """Atomically replace all rows for (league_id, season, source) to prune stale entries."""
+        if not records:
+            return 0
+        rows_to_upsert = [_record_to_row_params(record) for record in records]
+        with self._connection() as conn:
+            conn.execute(
+                "DELETE FROM player_season_stats WHERE league_id = ? AND season = ? AND source = ?",
+                (league_id, season, source),
+            )
             conn.executemany(_UPSERT_PLAYER_SQL, rows_to_upsert)
         return len(records)
 
@@ -542,14 +711,19 @@ class SQLiteCacheRepository:
         season: int | None = None,
         search: str | None = None,
         position_group: str | None = None,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
-        """Query cached player-season records with optional season, search, and position filters."""
+        """Query cached player-season records with optional season, search, position, and source filters."""
         clauses = ["league_id = ?"]
         params: list[Any] = [league_id]
 
         if season is not None:
             clauses.append("season = ?")
             params.append(season)
+
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
 
         if position_group is not None and position_group.strip() and position_group.strip().lower() != "all":
             clauses.append("position_group = ?")
@@ -579,8 +753,9 @@ class SQLiteCacheRepository:
         league_id: int = 140,
         season: int | None = None,
         team_id: int | None = None,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
-        """Fetch all cached records for a specific player across seasons/teams."""
+        """Fetch all cached records for a specific player across seasons/teams and optional source."""
         clauses = ["player_id = ?", "league_id = ?"]
         params: list[Any] = [player_id, league_id]
         if season is not None:
@@ -589,6 +764,9 @@ class SQLiteCacheRepository:
         if team_id is not None:
             clauses.append("team_id = ?")
             params.append(team_id)
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
 
         sql = (
             "SELECT * FROM player_season_stats "
@@ -604,40 +782,65 @@ class SQLiteCacheRepository:
         league_id: int,
         season: int,
         position_group: str,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
         """Return all cached records in a (league_id, season, position_group) cohort."""
+        clauses = ["league_id = ?", "season = ?", "position_group = ?"]
+        params: list[Any] = [league_id, season, position_group]
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
         with self._connection() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT * FROM player_season_stats
-                WHERE league_id = ? AND season = ? AND position_group = ?
+                WHERE {' AND '.join(clauses)}
                 ORDER BY COALESCE(minutes, -1) DESC, player_id ASC, team_id ASC
                 """,
-                (league_id, season, position_group),
+                params,
             ).fetchall()
             return [_row_to_normalized_player(row) for row in rows]
 
-    def get_season_player_counts(self, league_id: int = 140) -> dict[int, int]:
-        """Return distinct player counts per season for a league."""
+    def get_season_player_counts(
+        self,
+        league_id: int = 140,
+        source: str | None = None,
+    ) -> dict[int, int]:
+        """Return distinct player counts per season for a league and optional source."""
+        clauses = ["league_id = ?"]
+        params: list[Any] = [league_id]
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
         with self._connection() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT season, COUNT(DISTINCT player_id) AS cnt
                 FROM player_season_stats
-                WHERE league_id = ?
+                WHERE {' AND '.join(clauses)}
                 GROUP BY season
                 ORDER BY season ASC
                 """,
-                (league_id,),
+                params,
             ).fetchall()
             return {int(row["season"]): int(row["cnt"]) for row in rows}
 
-    def has_cached_season(self, league_id: int, season: int) -> bool:
-        """Return True if at least one player record exists for (league_id, season)."""
+    def has_cached_season(
+        self,
+        league_id: int,
+        season: int,
+        source: str | None = None,
+    ) -> bool:
+        """Return True if at least one player record exists for (league_id, season) and optional source."""
+        clauses = ["league_id = ?", "season = ?"]
+        params: list[Any] = [league_id, season]
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT 1 FROM player_season_stats WHERE league_id = ? AND season = ? LIMIT 1",
-                (league_id, season),
+                f"SELECT 1 FROM player_season_stats WHERE {' AND '.join(clauses)} LIMIT 1",
+                params,
             ).fetchone()
             return row is not None
 

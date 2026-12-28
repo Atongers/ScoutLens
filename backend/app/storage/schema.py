@@ -12,11 +12,11 @@ CREATE TABLE IF NOT EXISTS raw_snapshots (
     source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture', 'soccerdata')),
     fetched_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE (endpoint, params_hash)
+    UNIQUE (endpoint, params_hash, source)
 );
 
 CREATE INDEX IF NOT EXISTS idx_raw_snapshots_lookup
-    ON raw_snapshots (endpoint, params_hash);
+    ON raw_snapshots (endpoint, params_hash, source);
 
 CREATE TABLE IF NOT EXISTS player_season_stats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,14 +89,17 @@ CREATE TABLE IF NOT EXISTS player_season_stats (
     validation_warnings_json TEXT NOT NULL,
     sample_tier TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE (player_id, team_id, league_id, season)
+    UNIQUE (player_id, team_id, league_id, season, source)
 );
 
 CREATE INDEX IF NOT EXISTS idx_player_stats_cohort
-    ON player_season_stats (league_id, season, position_group);
+    ON player_season_stats (league_id, season, position_group, source);
 
 CREATE INDEX IF NOT EXISTS idx_player_stats_player
-    ON player_season_stats (player_id, league_id, season);
+    ON player_season_stats (player_id, league_id, season, source);
+
+CREATE INDEX IF NOT EXISTS idx_player_stats_source
+    ON player_season_stats (league_id, season, source);
 
 CREATE INDEX IF NOT EXISTS idx_player_stats_name
     ON player_season_stats (player_name COLLATE NOCASE);
