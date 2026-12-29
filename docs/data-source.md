@@ -26,9 +26,10 @@ Configured via `SCOUTLENS_DATA_MODE` in `.env` (see [`.env.example`](../.env.exa
   - `GET /players/seasons` — Supported season years.
   - `GET /players?league=140&season=<year>&page=<n>` — Paginated player season statistics (`search` parameter supported when `len(search) >= 4`).
 - **Provider Constraints & Error Handling** (`backend/app/ingestion/api_football.py`):
-  - **HTTP 200 Error Payloads**: API-Football often returns HTTP `200` with a non-empty `errors` field (either a `dict` or a `list`). ScoutLens inspects both shapes and maps them to typed exceptions (`ProviderAuthError`, `ProviderPlanError`, `ProviderRateLimitError`, `ProviderQueryError`).
-  - **Search Minimum Length**: Live `/players` search queries require at least 4 characters (`search >= 4`). Shorter queries (`< 4` chars) are served from cached full-season records.
-  - **Pagination Guard**: Merges pages using `paging.current` / `paging.total` up to `max_pages` and stops cleanly on stagnant pagination, marking truncated results explicitly.
+  - **HTTP 200 Error Payloads**: API-Football often returns HTTP `200` with a non-empty `errors` field (either a `dict` or a `list`). ScoutLens inspects both shapes in precedence order (`rate-limit -> plan -> auth`) and maps them to typed exceptions (`ProviderRateLimitError` with daily-quota fail-fast, `ProviderPlanError`, `ProviderAuthError`, `ProviderQueryError`).
+  - **Search Minimum Length**: Live `/players` search queries require at least 4 characters (`search >= 4`). Shorter queries (`< 4` chars) are served from cached full-season records. Profiles backed only by search-cached rows emit `partial_cohort_from_search`.
+  - **Pagination Guard & Pacing**: Merges pages using `paging.current` / `paging.total` up to `SCOUTLENS_API_MAX_PAGES` (`20`), optionally paces inter-page calls via `SCOUTLENS_API_PAGE_DELAY_SECONDS`, preserves already-fetched pages on mid-pagination interruptions (`truncated=True`, `partial_error`), and stops cleanly on stagnant pagination.
+  - **Source-Isolated Caching & Cooldown**: `raw_snapshots` and `player_season_stats` are isolated by `source` (`local-fixture`, `api-football`, `soccerdata`) so switching `SCOUTLENS_DATA_MODE` never mixes cohorts or serves stale data from another source. In `auto` mode, fixture fallbacks are gated by `SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS` (`300s`) instead of poisoning live cache.
   - **Free-Tier Season Limits**: Free API-Football plans enforce daily request quotas and restrict access to certain seasons. Switch to `SCOUTLENS_DATA_MODE=fixture` whenever offline or constrained by plan limits.
 
 ---

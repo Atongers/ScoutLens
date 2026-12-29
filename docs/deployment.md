@@ -109,7 +109,7 @@ docker compose --profile postgres up --build -d
 }
 ```
 
-> **Note**: Both backends deduplicate player records strictly at the `(player_id, team_id, league_id, season)` grain and preserve SQL `NULL` vs `0`.
+> **Note**: Both backends isolate cached snapshots and stats by `source` (`UNIQUE (player_id, team_id, league_id, season, source)` / `UNIQUE (endpoint, params_hash, source)`) and preserve SQL `NULL` vs `0`.
 
 ---
 
@@ -138,11 +138,14 @@ Blocked requests return HTTP `429` with `Retry-After`, `X-RateLimit-Limit`, `X-R
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `SCOUTLENS_API_MAX_RETRIES` | `3` | Retry budget for transient HTTP `429` / `5xx` and transport errors (`0` disables retries) |
+| `SCOUTLENS_API_MAX_RETRIES` | `3` | Retry budget for transient HTTP `429` / `5xx` and transport errors (`0` disables retries; daily quota fails fast) |
 | `SCOUTLENS_API_RETRY_BASE_DELAY_SECONDS` | `0.5` | Initial exponential backoff base delay in seconds |
 | `SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS` | `8.0` | Upper cap on backoff delay (honors `Retry-After` when bounded) |
+| `SCOUTLENS_API_MAX_PAGES` | `20` | Maximum `/players` pagination pages fetched per query |
+| `SCOUTLENS_API_PAGE_DELAY_SECONDS` | `0.0` | Optional delay between paginated requests (recommend `6.5` for Free-tier `10 req/min`) |
 | `SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS` | `86400` | Freshness window (`24h`) for the active/latest default season |
 | `SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS` | `2592000` | Freshness window (`30d`) for completed historical seasons |
+| `SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS` | `300` | Cooldown before `auto` mode retries live API-Football after falling back to local fixtures (`0` disables) |
 
 When live refresh fails with a rate-limit or transport error and an expired cached snapshot already exists, `IngestionService` automatically serves the stale cache (`reliability.is_stale = true`) and logs a warning instead of failing the request.
 
@@ -181,7 +184,7 @@ Every log record runs through `SecretRedactingFilter` (`backend/app/observabilit
   "status": "ok",
   "mode": "fixture",
   "cache_ready": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "observability": {
     "storage_backend": "sqlite",
     "cache_hits": 4,
