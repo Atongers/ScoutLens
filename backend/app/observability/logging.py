@@ -15,9 +15,10 @@ from app.config import Settings
 from app.ingestion.exceptions import redact_secret
 from app.observability.context import get_request_id
 
+_BEARER_TOKEN_RE = re.compile(r"(?i)\b(bearer\s+)([^\s'\",;}\]]+)")
 _HEADER_OR_KEY_ASSIGN_RE = re.compile(
-    r"(?i)(x-apisports-key|api_key|api_football_key|authorization)"
-    r"(\s*[:=]\s*)(['\"]?)([^\s'\",;}\]]+)\3"
+    r"(?i)(x-apisports-key|api_key|api_football_key|scoutlens_llm_api_key|llm_api_key|authorization)"
+    r"(\s*[:=]\s*)(['\"]?)(bearer\s+)?([^\s'\",;}\]]+)\3"
 )
 _DB_URL_PASSWORD_RE = re.compile(
     r"(?i)(postgres(?:ql)?(?:\+\w+)?://[^:\s/@]+:)([^@\s/]+)(@)"
@@ -39,7 +40,13 @@ _HANDLER_TAG_ATTR = "_scoutlens_observability"
 def _extract_env_secrets() -> tuple[str, ...]:
     """Collect active credential env values and embedded DB passwords for redaction."""
     secrets: list[str] = []
-    for env_key in ("API_KEY", "API_FOOTBALL_KEY", "DATABASE_URL"):
+    for env_key in (
+        "API_KEY",
+        "API_FOOTBALL_KEY",
+        "DATABASE_URL",
+        "SCOUTLENS_LLM_API_KEY",
+        "LLM_API_KEY",
+    ):
         raw = os.environ.get(env_key)
         if not raw or not raw.strip():
             continue
@@ -76,7 +83,10 @@ def redact_log_text(text: str, extra_secrets: Iterable[str | None] = ()) -> str:
     for secret in sorted(set(candidates), key=len, reverse=True):
         redacted = redact_secret(redacted, secret)
 
-    redacted = _HEADER_OR_KEY_ASSIGN_RE.sub(r"\1\2\3***\3", redacted)
+    # Mask Bearer tokens before generic header/key assignments so dict-style
+    # "{'Authorization': 'Bearer <token>'}" never leaks the token after "Bearer".
+    redacted = _BEARER_TOKEN_RE.sub(r"\1***", redacted)
+    redacted = _HEADER_OR_KEY_ASSIGN_RE.sub(r"\1\2\3\4***\3", redacted)
     redacted = _DB_URL_PASSWORD_RE.sub(r"\1***\3", redacted)
     redacted = _HEX_SECRET_TOKEN_RE.sub("***", redacted)
     return redacted
@@ -205,6 +215,7 @@ def configure_logging(
         secrets=(
             settings.get_api_key_value(),
             settings.get_database_url_value(),
+            settings.get_llm_api_key_value(),
         )
     )
     formatter: logging.Formatter = (
