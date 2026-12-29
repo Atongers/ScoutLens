@@ -28,6 +28,8 @@ DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
 DEFAULT_API_MAX_RETRIES = 3
 DEFAULT_API_RETRY_BASE_DELAY_SECONDS = 0.5
 DEFAULT_API_RETRY_MAX_DELAY_SECONDS = 8.0
+DEFAULT_API_MAX_PAGES = 20
+DEFAULT_API_PAGE_DELAY_SECONDS = 0.0
 DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS = 86400
 DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS = 2592000
 DEFAULT_AUTO_FALLBACK_COOLDOWN_SECONDS = 300
@@ -63,7 +65,8 @@ class Settings(BaseModel):
     very_small_sample_minutes: int = VERY_SMALL_SAMPLE_MINUTES
     small_sample_minutes: int = SMALL_SAMPLE_MINUTES
     request_timeout_seconds: float = 15.0
-    max_pages_per_query: int = 20
+    max_pages_per_query: int = DEFAULT_API_MAX_PAGES
+    api_page_delay_seconds: float = DEFAULT_API_PAGE_DELAY_SECONDS
     api_max_retries: int = DEFAULT_API_MAX_RETRIES
     api_retry_base_delay_seconds: float = DEFAULT_API_RETRY_BASE_DELAY_SECONDS
     api_retry_max_delay_seconds: float = DEFAULT_API_RETRY_MAX_DELAY_SECONDS
@@ -106,6 +109,7 @@ class Settings(BaseModel):
     @field_validator(
         "very_small_sample_minutes",
         "small_sample_minutes",
+        "max_pages_per_query",
         "rate_limit_per_minute",
         "rate_limit_window_seconds",
     )
@@ -132,6 +136,13 @@ class Settings(BaseModel):
     def _positive_delay(cls, value: float) -> float:
         if value <= 0:
             raise ValueError("Retry delay values must be positive numbers")
+        return value
+
+    @field_validator("api_page_delay_seconds")
+    @classmethod
+    def _non_negative_float(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("Pagination delay must be a non-negative number")
         return value
 
     @field_validator("log_level")
@@ -254,6 +265,15 @@ def _parse_positive_float(raw_value: str | None, default: float, name: str) -> f
     return value
 
 
+def _parse_non_negative_float(raw_value: str | None, default: float, name: str) -> float:
+    if raw_value is None or not raw_value.strip():
+        return default
+    value = float(raw_value.strip())
+    if value < 0:
+        raise ValueError(f"{name} must be non-negative, got {value}")
+    return value
+
+
 def _parse_bool(raw_value: str | None, default: bool, name: str) -> bool:
     if raw_value is None or not raw_value.strip():
         return default
@@ -370,6 +390,16 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         DEFAULT_API_RETRY_MAX_DELAY_SECONDS,
         "SCOUTLENS_API_RETRY_MAX_DELAY_SECONDS",
     )
+    max_pages_per_query = _parse_positive_int(
+        _resolve_env("SCOUTLENS_API_MAX_PAGES"),
+        DEFAULT_API_MAX_PAGES,
+        "SCOUTLENS_API_MAX_PAGES",
+    )
+    api_page_delay_seconds = _parse_non_negative_float(
+        _resolve_env("SCOUTLENS_API_PAGE_DELAY_SECONDS"),
+        DEFAULT_API_PAGE_DELAY_SECONDS,
+        "SCOUTLENS_API_PAGE_DELAY_SECONDS",
+    )
     cache_ttl_active_season_seconds = _parse_non_negative_int(
         _resolve_env("SCOUTLENS_CACHE_TTL_ACTIVE_SEASON_SECONDS"),
         DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS,
@@ -428,6 +458,8 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         api_max_retries=api_max_retries,
         api_retry_base_delay_seconds=api_retry_base_delay_seconds,
         api_retry_max_delay_seconds=api_retry_max_delay_seconds,
+        max_pages_per_query=max_pages_per_query,
+        api_page_delay_seconds=api_page_delay_seconds,
         cache_ttl_active_season_seconds=cache_ttl_active_season_seconds,
         cache_ttl_completed_season_seconds=cache_ttl_completed_season_seconds,
         auto_fallback_cooldown_seconds=auto_fallback_cooldown_seconds,

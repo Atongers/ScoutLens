@@ -66,6 +66,8 @@ class IngestionService:
         self.soccerdata_provider = soccerdata_provider or SoccerDataProvider(settings)
         self._clock = clock or (lambda: datetime.now(UTC))
         self._metrics_lock = threading.Lock()
+        self._inflight_registry_lock = threading.Lock()
+        self._inflight_locks: dict[tuple[int, int, str, str], threading.Lock] = {}
         self._cache_hits = 0
         self._cache_misses = 0
         self._stale_hits = 0
@@ -77,10 +79,19 @@ class IngestionService:
                 base_url=settings.api_football_base_url,
                 timeout=settings.request_timeout_seconds,
                 max_pages=settings.max_pages_per_query,
+                page_delay=settings.api_page_delay_seconds,
                 max_retries=settings.api_max_retries,
                 retry_base_delay=settings.api_retry_base_delay_seconds,
                 retry_max_delay=settings.api_retry_max_delay_seconds,
             )
+
+    def _get_inflight_lock(self, key: tuple[int, int, str, str]) -> threading.Lock:
+        with self._inflight_registry_lock:
+            lock = self._inflight_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._inflight_locks[key] = lock
+            return lock
 
     def record_cache_hit(self, *, stale: bool = False) -> None:
         """Record a fresh or stale cache hit thread-safely."""
@@ -220,20 +231,27 @@ class IngestionService:
             return parsed.replace(tzinfo=UTC)
         return parsed.astimezone(UTC)
 
-    def _is_snapshot_expired(self, snapshot: RawSnapshot, season: int) -> bool:
-        """Return True when a live/stale snapshot exceeded its season-specific TTL."""
-        if not self._uses_remote_provider() and snapshot.source == "local-fixture":
+    def is_timestamp_expired(
+        self,
+        fetched_at: str,
+        season: int,
+        *,
+        source: str | None = None,
+    ) -> bool:
+        """Return True when a fetched_at timestamp exceeded its season-specific TTL."""
+        if not self._uses_remote_provider() and source == "local-fixture":
             return False
         ttl_seconds = self._get_ttl_seconds_for_season(season)
         if ttl_seconds <= 0:
             return False
-        fetched_dt = self._parse_iso_utc(snapshot.fetched_at)
+        fetched_dt = self._parse_iso_utc(fetched_at)
         if fetched_dt is None:
             return False
-        now_dt = self._clock()
-        if now_dt.tzinfo is None:
-            now_dt = now_dt.replace(tzinfo=UTC)
-        return (now_dt.astimezone(UTC) - fetched_dt).total_seconds() >= ttl_seconds
+        return (self._now_utc() - fetched_dt).total_seconds() >= ttl_seconds
+
+    def _is_snapshot_expired(self, snapshot: RawSnapshot, season: int) -> bool:
+        """Return True when a live/stale snapshot exceeded its season-specific TTL."""
+        return self.is_timestamp_expired(snapshot.fetched_at, season, source=snapshot.source)
 
     def _materialize_snapshot_records(
         self,
@@ -379,7 +397,7 @@ class IngestionService:
         player_id: int | None = None,
         force_refresh: bool = False,
     ) -> IngestionResult:
-        """Fetch, validate, and cache player-season statistics with cache-first lookup."""
+        """Fetch, validate, and cache player-season statistics with single-flight locking."""
         cleaned_search = search.strip() if search is not None and search.strip() else None
         uses_live_provider = self._uses_live_provider()
         uses_soccerdata = self._uses_soccerdata_provider()
@@ -401,6 +419,38 @@ class IngestionService:
         )
         params_hash = compute_params_hash(snapshot_params)
 
+        # Coalesce concurrent cache misses for the same key so parallel requests hit upstream once.
+        inflight_key = (int(league_id), int(season), params_hash, target_source)
+        with self._get_inflight_lock(inflight_key):
+            return self._ingest_players_locked(
+                league_id=league_id,
+                season=season,
+                cleaned_search=cleaned_search,
+                player_id=player_id,
+                force_refresh=force_refresh,
+                uses_live_provider=uses_live_provider,
+                uses_soccerdata=uses_soccerdata,
+                target_source=target_source,
+                fetch_full_league_snapshot=fetch_full_league_snapshot,
+                snapshot_params=snapshot_params,
+                params_hash=params_hash,
+            )
+
+    def _ingest_players_locked(
+        self,
+        *,
+        league_id: int,
+        season: int,
+        cleaned_search: str | None,
+        player_id: int | None,
+        force_refresh: bool,
+        uses_live_provider: bool,
+        uses_soccerdata: bool,
+        target_source: ProviderSourceLiteral,
+        fetch_full_league_snapshot: bool,
+        snapshot_params: dict[str, Any],
+        params_hash: str,
+    ) -> IngestionResult:
         cached_snapshot = self.cache.get_raw_snapshot(
             "/players", params_hash, source=target_source
         )
@@ -651,7 +701,9 @@ class IngestionService:
             fetched_at=response.fetched_at,
             params=effective_params,
         )
-        is_truncated = bool((response.payload.get("paging") or {}).get("truncated", False))
+        paging_meta = response.payload.get("paging") or {}
+        is_truncated = bool(paging_meta.get("truncated", False))
+        partial_error = paging_meta.get("partial_error")
         is_full_season_fetch = fetch_full_league_snapshot or (
             cleaned_search is None and player_id is None
         )
@@ -672,9 +724,11 @@ class IngestionService:
                 self._clear_auto_fallback_cooldown(league_id, season)
 
         all_warnings = [*provider_warnings, *validation.warnings]
+        if partial_error:
+            all_warnings.append(f"partial_pagination:{partial_error}")
         if fallback_used:
             status = "fallback"
-        elif validation.rejected_count > 0:
+        elif validation.rejected_count > 0 or partial_error:
             status = "partial"
         else:
             status = "success"

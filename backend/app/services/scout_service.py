@@ -579,19 +579,50 @@ class ScoutService:
                         res.is_stale,
                         list(res.warnings),
                     )
-                elif self.cache.get_player_records(
-                    player_id=player_id,
-                    league_id=league_id,
-                    season=target_season,
-                    source=active_source,
-                ):
-                    season_cache_status[target_season] = (
-                        True,
-                        "sqlite-cache",
-                        active_source,
-                        False,
-                        [],
+                elif (
+                    existing_records := self.cache.get_player_records(
+                        player_id=player_id,
+                        league_id=league_id,
+                        season=target_season,
+                        source=active_source,
                     )
+                ):
+                    if not self.ingestion.is_timestamp_expired(
+                        existing_records[0].fetched_at,
+                        target_season,
+                        source=active_source,
+                    ):
+                        self.ingestion.record_cache_hit(stale=False)
+                        season_cache_status[target_season] = (
+                            True,
+                            "sqlite-cache",
+                            active_source,
+                            False,
+                            [],
+                        )
+                    else:
+                        try:
+                            res = self.ingestion.ingest_players(
+                                league_id=league_id,
+                                season=target_season,
+                                player_id=player_id,
+                            )
+                            season_cache_status[target_season] = (
+                                res.is_cached,
+                                res.source,
+                                res.data_source or active_source,
+                                res.is_stale,
+                                list(res.warnings),
+                            )
+                        except (ProviderRateLimitError, ProviderTransportError) as exc:
+                            self.ingestion.record_cache_hit(stale=True)
+                            season_cache_status[target_season] = (
+                                True,
+                                "sqlite-cache",
+                                active_source,
+                                True,
+                                [f"stale_cache_fallback:{type(exc).__name__}"],
+                            )
                 else:
                     res = self.ingestion.ingest_players(
                         league_id=league_id,
@@ -661,6 +692,16 @@ class ScoutService:
         selected_cached, selected_source, _, is_stale, ingestion_warnings = season_cache_status.get(
             selected.season, (True, selected.source, selected.source, False, [])
         )
+        ingestion_warnings = list(ingestion_warnings)
+        if (
+            self._uses_live_provider()
+            and selected.source == "api-football"
+            and not self._has_full_season_snapshot(
+                selected.league_id, selected.season, source=selected.source
+            )
+            and "partial_cohort_from_search" not in ingestion_warnings
+        ):
+            ingestion_warnings.append("partial_cohort_from_search")
         is_cached = selected_cached
         effective_source: DataSourceLiteral = (
             "sqlite-cache" if is_cached else selected_source
@@ -691,7 +732,9 @@ class ScoutService:
             extra_warnings.append("unknown_position_cohort")
         if ingestion_warnings:
             for warn in ingestion_warnings:
-                if warn.startswith(("stale_cache_fallback:", "fallback_to_fixture:")):
+                if warn == "partial_cohort_from_search" or warn.startswith(
+                    ("stale_cache_fallback:", "fallback_to_fixture:", "partial_pagination:")
+                ):
                     extra_warnings.append(warn)
         return build_reliability_metadata(
             selected,
