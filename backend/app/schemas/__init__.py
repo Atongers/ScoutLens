@@ -1,5 +1,16 @@
 """Public schema exports for ScoutLens backend."""
 
+from app.schemas.ai import (
+    AiCitation,
+    AiCitationSourceSection,
+    AiClaim,
+    AiGenerationMode,
+    AiProvenance,
+    AiScoutingReportResponse,
+    AiScoutingSections,
+    AiSummaryRequest,
+    AiVerificationStatus,
+)
 from app.schemas.api import (
     ChartDescriptor,
     ChartType,
@@ -28,6 +39,15 @@ from app.schemas.provider import (
 )
 
 __all__ = [
+    "AiCitation",
+    "AiCitationSourceSection",
+    "AiClaim",
+    "AiGenerationMode",
+    "AiProvenance",
+    "AiScoutingReportResponse",
+    "AiScoutingSections",
+    "AiSummaryRequest",
+    "AiVerificationStatus",
     "ChartDescriptor",
     "ChartType",
     "CompetitionInfo",
