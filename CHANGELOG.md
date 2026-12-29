@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-29
+
+### Fixed
+- **La Liga Fixture Player ID & Portrait Audit**: Aligned 15 mismatched `player.id` and `player.photo` entries across `2025` and `2026` La Liga fixture snapshots to official API-Football IDs so all 24/24 portraits resolve correctly, synced hardcoded test IDs, and added offline `test_fixture_player_ids_and_photo_urls_are_consistent` guard ([#58](https://github.com/Atongers/ScoutLens/pull/58)).
+- **DB & Cache Source Isolation, Anti-Poisoning Cooldown & Postgres Hardening**: Upgraded `raw_snapshots` (`UNIQUE (endpoint, params_hash, source)`) and `player_season_stats` (`UNIQUE (player_id, team_id, league_id, season, source)`) with idempotent SQLite table-rebuild and catalog-checked lock-free PostgreSQL `DO $$` migrations; scoped repository/service/health reads by active source with atomic `replace_season_source_stats` pruning; added `/leagues` TTL + stale fallback; added `SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS` (`300s`) so `auto`-mode fixture fallbacks never poison live caches; and replaced hardcoded `is_ready()` placeholders with dynamic `REQUIRED_TABLES` placeholders ([#59](https://github.com/Atongers/ScoutLens/pull/59)).
+- **API-Football Quota, Pagination, Error Precedence & Single-Flight Lock**: Added `retryable` handling on `ProviderRateLimitError` to fail fast on daily quota exhaustion; fixed `_classify_api_errors` precedence (`rate-limit -> plan -> auth`); added configurable `SCOUTLENS_API_MAX_PAGES` (`20`) and `SCOUTLENS_API_PAGE_DELAY_SECONDS` (`0.0`); preserved already-fetched pages on mid-pagination rate-limit/transport interruptions (`truncated=True`, `partial_error`); added per-`(league_id, season, params_hash, source)` single-flight locking in `IngestionService.ingest_players()`; enforced TTL/stale fallback on search-cached player records; and emitted `partial_cohort_from_search` reliability warnings when no full-season snapshot exists ([#60](https://github.com/Atongers/ScoutLens/pull/60)).
+
 ## [0.4.1] - 2026-12-15
 
 ### Added
@@ -82,7 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved active button, category pill, and selected player card text contrast on hover.
 - Ensured chart cards reset loading/error states when switching between players at the same club and season.
 
-[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Atongers/ScoutLens/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/Atongers/ScoutLens/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/Atongers/ScoutLens/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Atongers/ScoutLens/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Atongers/ScoutLens/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Atongers/ScoutLens/compare/v0.1.1...v0.2.0

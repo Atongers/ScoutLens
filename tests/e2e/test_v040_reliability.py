@@ -31,7 +31,7 @@ def test_v040_health_observability_and_cache_counters(api_client) -> None:
     assert payload["status"] == "ok"
     assert payload["mode"] == "fixture"
     assert payload["cache_ready"] is True
-    assert payload["version"] == "0.4.1"
+    assert payload["version"] == "0.4.2"
 
     obs = payload["observability"]
     assert obs["storage_backend"] == "sqlite"
@@ -161,7 +161,10 @@ def test_v040_stale_cache_fallback_offline(
     target = players[0]
 
     with sqlite3.connect(db_path) as conn:
-        conn.execute("UPDATE raw_snapshots SET fetched_at = '2020-01-01T00:00:00Z'")
+        conn.execute(
+            "UPDATE raw_snapshots SET source = 'api-football', fetched_at = '2020-01-01T00:00:00Z'"
+        )
+        conn.execute("UPDATE player_season_stats SET source = 'api-football'")
         conn.commit()
 
     stale_client = make_api_client(

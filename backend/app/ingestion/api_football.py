@@ -36,6 +36,7 @@ class ApiFootballClient:
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 15.0,
         max_pages: int = 10,
+        page_delay: float = 0.0,
         max_retries: int = 3,
         retry_base_delay: float = 0.5,
         retry_max_delay: float = 8.0,
@@ -48,6 +49,7 @@ class ApiFootballClient:
         self.base_url = base_url.strip().rstrip("/") or self.DEFAULT_BASE_URL
         self.timeout = timeout
         self.max_pages = max(1, max_pages)
+        self.page_delay = max(0.0, float(page_delay))
         self.max_retries = max(0, max_retries)
         self.retry_base_delay = max(0.01, float(retry_base_delay))
         self.retry_max_delay = max(self.retry_base_delay, float(retry_max_delay))
@@ -95,7 +97,23 @@ class ApiFootballClient:
         return redact_secret(message, self._api_key)
 
     @staticmethod
+    def _is_daily_quota_error(text: str) -> bool:
+        """Return True for non-retryable daily request-limit exhaustion messages."""
+        lowered = text.lower()
+        return any(
+            marker in lowered
+            for marker in (
+                "limit for the day",
+                "daily limit",
+                "daily request",
+                "requests per day",
+                "per day",
+            )
+        )
+
+    @classmethod
     def _classify_api_errors(
+        cls,
         errors: Any,
         endpoint: str,
         api_key: str | None,
@@ -112,15 +130,8 @@ class ApiFootballClient:
             )
             joined_keys = " ".join(lowered_keys.keys())
             joined_values = " ".join(val.strip().lower() for val in lowered_keys.values())
-            if any(tok in joined_keys for tok in ("token", "key", "access")) or any(
-                tok in joined_values
-                for tok in ("token", "api key", "access denied", "unauthorized", "invalid key")
-            ):
-                raise ProviderAuthError(
-                    f"API-Football authentication error: {detail}",
-                    source="api-football",
-                    endpoint=endpoint,
-                )
+            # Classify rate limits first (daily quota errors often mention "upgrade your plan"),
+            # then plan restrictions before generic "access" auth checks.
             if any(tok in joined_keys for tok in ("ratelimit", "rate_limit", "requests")) or any(
                 tok in joined_values
                 for tok in (
@@ -135,10 +146,20 @@ class ApiFootballClient:
                     f"API-Football rate limit exceeded: {detail}",
                     source="api-football",
                     endpoint=endpoint,
+                    retryable=not cls._is_daily_quota_error(detail),
                 )
             if "plan" in joined_keys or "plan" in joined_values:
                 raise ProviderPlanError(
                     f"API-Football plan restriction: {detail}",
+                    source="api-football",
+                    endpoint=endpoint,
+                )
+            if any(tok in joined_keys for tok in ("token", "key", "access")) or any(
+                tok in joined_values
+                for tok in ("token", "api key", "access denied", "unauthorized", "invalid key")
+            ):
+                raise ProviderAuthError(
+                    f"API-Football authentication error: {detail}",
                     source="api-football",
                     endpoint=endpoint,
                 )
@@ -153,15 +174,6 @@ class ApiFootballClient:
             lowered = detail.lower()
             if any(
                 tok in lowered
-                for tok in ("token", "api key", "access denied", "unauthorized", "invalid key")
-            ):
-                raise ProviderAuthError(
-                    f"API-Football authentication error: {detail}",
-                    source="api-football",
-                    endpoint=endpoint,
-                )
-            if any(
-                tok in lowered
                 for tok in (
                     "rate limit",
                     "ratelimit",
@@ -174,10 +186,20 @@ class ApiFootballClient:
                     f"API-Football rate limit exceeded: {detail}",
                     source="api-football",
                     endpoint=endpoint,
+                    retryable=not cls._is_daily_quota_error(detail),
                 )
             if "plan" in lowered:
                 raise ProviderPlanError(
                     f"API-Football plan restriction: {detail}",
+                    source="api-football",
+                    endpoint=endpoint,
+                )
+            if any(
+                tok in lowered
+                for tok in ("token", "api key", "access denied", "unauthorized", "invalid key")
+            ):
+                raise ProviderAuthError(
+                    f"API-Football authentication error: {detail}",
                     source="api-football",
                     endpoint=endpoint,
                 )
@@ -320,6 +342,8 @@ class ApiFootballClient:
             try:
                 return self._request_once(endpoint, params=params)
             except (ProviderTransportError, ProviderRateLimitError) as exc:
+                if isinstance(exc, ProviderRateLimitError) and not getattr(exc, "retryable", True):
+                    raise
                 if attempt >= self.max_retries:
                     raise
                 retry_after = getattr(exc, "_retry_after", None)
@@ -451,13 +475,29 @@ class ApiFootballClient:
         total = int(paging.get("total", 1) or 1)
         all_items = list(first_payload.get("response") or [])
         pages_fetched = 1
+        partial_error: str | None = None
+        logger = logging.getLogger(__name__)
 
         while current < total and pages_fetched < self.max_pages:
             next_page = current + 1
-            next_payload, next_remaining = self._request(
-                endpoint,
-                params={**base_params, "page": next_page},
-            )
+            if self.page_delay > 0:
+                self._sleep(self.page_delay)
+            try:
+                next_payload, next_remaining = self._request(
+                    endpoint,
+                    params={**base_params, "page": next_page},
+                )
+            except (ProviderRateLimitError, ProviderTransportError) as exc:
+                logger.warning(
+                    "Pagination interrupted at page %d/%d (%s); preserving %d records from %d page(s).",
+                    next_page,
+                    total,
+                    self._safe_message(str(exc)),
+                    len(all_items),
+                    pages_fetched,
+                )
+                partial_error = type(exc).__name__
+                break
             if next_remaining is not None:
                 remaining = next_remaining
             all_items.extend(next_payload.get("response") or [])
@@ -469,18 +509,22 @@ class ApiFootballClient:
                 break
             current = next_current
 
+        paging_meta: dict[str, Any] = {
+            "current": 1,
+            "total": 1,
+            "pages_fetched": pages_fetched,
+            "pages_total": total,
+            "truncated": (current < total) or (partial_error is not None),
+        }
+        if partial_error is not None:
+            paging_meta["partial_error"] = partial_error
+
         merged_payload = {
             "get": first_payload.get("get", "players"),
             "parameters": first_payload.get("parameters", base_params),
             "errors": [],
             "results": len(all_items),
-            "paging": {
-                "current": 1,
-                "total": 1,
-                "pages_fetched": pages_fetched,
-                "pages_total": total,
-                "truncated": current < total,
-            },
+            "paging": paging_meta,
             "response": all_items,
         }
         return ProviderResponse(

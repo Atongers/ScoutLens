@@ -1,6 +1,6 @@
 # ScoutLens E2E Test Suite (`tests/e2e/`)
 
-Opaque-box, requirement-driven end-to-end verification suite for **ScoutLens** (`v0.1.0`–`v0.4.1`, Phases 0–5).
+Opaque-box, requirement-driven end-to-end verification suite for **ScoutLens** (`v0.1.0`–`v0.4.2`, Phases 0–5).
 
 ## Design Principles
 
@@ -25,7 +25,7 @@ Opaque-box, requirement-driven end-to-end verification suite for **ScoutLens** (
 | `test_v030_similarity_clustering.py` | Phase 4 | Cosine/KNN player similarity, K-Means archetype clustering, and small/0-min fallbacks | 2 |
 | `test_v040_reliability.py` | Phase 5 | `/api/health` observability, `X-Request-ID`, security headers, `429` rate limit, stale-cache fallback, and docs/link validation | 5 |
 | `test_v041_soccerdata.py` | v0.4.1 | Optional `soccerdata` cache TTL, Cloudflare stale-cache fallback & PNG charts, CLI fixture sync roundtrip, and docs/link validation | 3 |
-| **Total** | **Tiers 1–4 + v0.2–v0.4.1** | **All Platform Capabilities** | **129** |
+| **Total** | **Tiers 1–4 + v0.2–v0.4.2** | **All Platform Capabilities** | **129** |
 
 ## Running Tests
 

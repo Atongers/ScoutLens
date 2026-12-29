@@ -57,9 +57,10 @@ class _FakePostgresCursor:
         text = re.sub(r"%\(([a-zA-Z0-9_]+)\)s", r":\1", text)
         text = text.replace("%s", "?")
         if "FROM information_schema.tables" in text:
+            placeholders = ", ".join("?" for _ in REQUIRED_TABLES)
             return (
                 "SELECT name AS table_name FROM sqlite_master "
-                "WHERE type = 'table' AND name IN (?, ?, ?)"
+                f"WHERE type = 'table' AND name IN ({placeholders})"
             )
         return text
 
@@ -67,8 +68,10 @@ class _FakePostgresCursor:
         translated = self._translate_sql(sql)
         upper_sql = translated.upper()
         if (
-            upper_sql.startswith("ALTER TABLE RAW_SNAPSHOTS ") and "CONSTRAINT" in upper_sql
-        ) or upper_sql.startswith("ALTER TABLE PLAYER_SEASON_STATS ADD COLUMN IF NOT EXISTS"):
+            upper_sql.startswith("DO $$")
+            or (upper_sql.startswith("ALTER TABLE RAW_SNAPSHOTS ") and "CONSTRAINT" in upper_sql)
+            or upper_sql.startswith("ALTER TABLE PLAYER_SEASON_STATS ADD COLUMN IF NOT EXISTS")
+        ):
             return self
         if params is None:
             self._inner = self._conn.execute(translated)
@@ -259,10 +262,12 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
     for table in REQUIRED_TABLES:
         assert f"CREATE TABLE IF NOT EXISTS {table}" in SCHEMA_SQL
         assert f"CREATE TABLE IF NOT EXISTS {table}" in joined_pg_ddl
-    assert "UNIQUE (endpoint, params_hash)" in joined_pg_ddl
-    assert "UNIQUE (player_id, team_id, league_id, season)" in joined_pg_ddl
+    assert "UNIQUE (endpoint, params_hash, source)" in joined_pg_ddl
+    assert "UNIQUE (player_id, team_id, league_id, season, source)" in joined_pg_ddl
     assert "'soccerdata'" in joined_pg_ddl
-    assert any("raw_snapshots_source_check" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
+    assert any("pg_constraint" in stmt and "raw_snapshots_source_check" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
+    assert any("pg_constraint" in stmt and "UNIQUE (endpoint, params_hash, source)" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
+    assert any("pg_constraint" in stmt and "UNIQUE (player_id, team_id, league_id, season, source)" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
     for col in ("xg", "npxg", "xa"):
         assert f"{col} DOUBLE PRECISION" in joined_pg_ddl
         assert any(f"ADD COLUMN IF NOT EXISTS {col}" in stmt for stmt in POSTGRES_MIGRATION_STATEMENTS)
@@ -354,6 +359,26 @@ def test_postgres_schema_ddl_parity_and_contract_operations() -> None:
         assert len(search_hits) == 2
         cohort = repo.get_peer_group(league_id=140, season=2026, position_group="Attacker")
         assert len(cohort) == 2
+
+        # Verify cross-source isolation & atomic replace pruning on Postgres repository
+        repo.save_raw_snapshot(
+            endpoint="/players",
+            params_hash="abc123",
+            payload={"response": [{"player": {"id": 999}}]},
+            source="local-fixture",
+            fetched_at="2026-12-09T12:00:00Z",
+            params={"league": 140, "season": 2026},
+        )
+        assert repo.get_raw_snapshot("/players", "abc123", source="api-football").payload["response"][0]["player"]["id"] == 1
+        assert repo.get_raw_snapshot("/players", "abc123", source="local-fixture").payload["response"][0]["player"]["id"] == 999
+
+        fx_copy = stint_b.model_copy(update={"source": "local-fixture", "goals_total": 0})
+        repo.upsert_player_season_stats([fx_copy])
+        assert repo.get_season_player_counts(140, source="api-football") == {2026: 1}
+        assert repo.get_season_player_counts(140, source="local-fixture") == {2026: 1}
+        assert repo.replace_season_source_stats(140, 2026, "api-football", [stint_b]) == 1
+        assert len(repo.query_players(140, 2026, source="api-football")) == 1
+        assert repo.query_players(140, 2026, source="local-fixture")[0].goals_total == 0
 
         # Ingestion audit log
         repo.record_ingestion_run(
