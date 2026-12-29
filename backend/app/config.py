@@ -30,6 +30,7 @@ DEFAULT_API_RETRY_BASE_DELAY_SECONDS = 0.5
 DEFAULT_API_RETRY_MAX_DELAY_SECONDS = 8.0
 DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS = 86400
 DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS = 2592000
+DEFAULT_AUTO_FALLBACK_COOLDOWN_SECONDS = 300
 DEFAULT_SOCCERDATA_LEAGUE = "ESP-La Liga"
 DEFAULT_SOCCERDATA_CACHE_DIR = BACKEND_DIR / "data" / "soccerdata"
 DEFAULT_SOCCERDATA_NO_STORE = False
@@ -68,6 +69,7 @@ class Settings(BaseModel):
     api_retry_max_delay_seconds: float = DEFAULT_API_RETRY_MAX_DELAY_SECONDS
     cache_ttl_active_season_seconds: int = DEFAULT_CACHE_TTL_ACTIVE_SEASON_SECONDS
     cache_ttl_completed_season_seconds: int = DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS
+    auto_fallback_cooldown_seconds: int = DEFAULT_AUTO_FALLBACK_COOLDOWN_SECONDS
     soccerdata_league: str = DEFAULT_SOCCERDATA_LEAGUE
     soccerdata_cache_dir: Path = DEFAULT_SOCCERDATA_CACHE_DIR
     soccerdata_no_store: bool = DEFAULT_SOCCERDATA_NO_STORE
@@ -113,7 +115,12 @@ class Settings(BaseModel):
             raise ValueError("Threshold values must be positive integers")
         return value
 
-    @field_validator("api_max_retries", "cache_ttl_active_season_seconds", "cache_ttl_completed_season_seconds")
+    @field_validator(
+        "api_max_retries",
+        "cache_ttl_active_season_seconds",
+        "cache_ttl_completed_season_seconds",
+        "auto_fallback_cooldown_seconds",
+    )
     @classmethod
     def _non_negative_int(cls, value: int) -> int:
         if value < 0:
@@ -373,6 +380,11 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         DEFAULT_CACHE_TTL_COMPLETED_SEASON_SECONDS,
         "SCOUTLENS_CACHE_TTL_COMPLETED_SEASON_SECONDS",
     )
+    auto_fallback_cooldown_seconds = _parse_non_negative_int(
+        _resolve_env("SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS"),
+        DEFAULT_AUTO_FALLBACK_COOLDOWN_SECONDS,
+        "SCOUTLENS_AUTO_FALLBACK_COOLDOWN_SECONDS",
+    )
     raw_soccerdata_league = _resolve_env("SCOUTLENS_SOCCERDATA_LEAGUE")
     soccerdata_league = (
         DEFAULT_SOCCERDATA_LEAGUE if raw_soccerdata_league is None else raw_soccerdata_league
@@ -418,6 +430,7 @@ def get_settings(env_file: Path | None = None, *, use_dotenv: bool = True) -> Se
         api_retry_max_delay_seconds=api_retry_max_delay_seconds,
         cache_ttl_active_season_seconds=cache_ttl_active_season_seconds,
         cache_ttl_completed_season_seconds=cache_ttl_completed_season_seconds,
+        auto_fallback_cooldown_seconds=auto_fallback_cooldown_seconds,
         soccerdata_league=soccerdata_league,
         soccerdata_cache_dir=soccerdata_cache_dir,
         soccerdata_no_store=soccerdata_no_store,

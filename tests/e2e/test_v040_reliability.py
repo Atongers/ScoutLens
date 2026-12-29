@@ -161,7 +161,10 @@ def test_v040_stale_cache_fallback_offline(
     target = players[0]
 
     with sqlite3.connect(db_path) as conn:
-        conn.execute("UPDATE raw_snapshots SET fetched_at = '2020-01-01T00:00:00Z'")
+        conn.execute(
+            "UPDATE raw_snapshots SET source = 'api-football', fetched_at = '2020-01-01T00:00:00Z'"
+        )
+        conn.execute("UPDATE player_season_stats SET source = 'api-football'")
         conn.commit()
 
     stale_client = make_api_client(

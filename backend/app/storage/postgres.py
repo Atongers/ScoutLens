@@ -30,12 +30,12 @@ POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         source TEXT NOT NULL CHECK (source IN ('api-football', 'local-fixture', 'soccerdata')),
         fetched_at TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE (endpoint, params_hash)
+        UNIQUE (endpoint, params_hash, source)
     )
     """,
     """
     CREATE INDEX IF NOT EXISTS idx_raw_snapshots_lookup
-        ON raw_snapshots (endpoint, params_hash)
+        ON raw_snapshots (endpoint, params_hash, source)
     """,
     """
     CREATE TABLE IF NOT EXISTS player_season_stats (
@@ -109,16 +109,20 @@ POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         validation_warnings_json TEXT NOT NULL,
         sample_tier TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE (player_id, team_id, league_id, season)
+        UNIQUE (player_id, team_id, league_id, season, source)
     )
     """,
     """
     CREATE INDEX IF NOT EXISTS idx_player_stats_cohort
-        ON player_season_stats (league_id, season, position_group)
+        ON player_season_stats (league_id, season, position_group, source)
     """,
     """
     CREATE INDEX IF NOT EXISTS idx_player_stats_player
-        ON player_season_stats (player_id, league_id, season)
+        ON player_season_stats (player_id, league_id, season, source)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_player_stats_source
+        ON player_season_stats (league_id, season, source)
     """,
     """
     CREATE INDEX IF NOT EXISTS idx_player_stats_name
@@ -147,11 +151,54 @@ POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
 )
 
 POSTGRES_MIGRATION_STATEMENTS: tuple[str, ...] = (
-    "ALTER TABLE raw_snapshots DROP CONSTRAINT IF EXISTS raw_snapshots_source_check",
-    (
-        "ALTER TABLE raw_snapshots ADD CONSTRAINT raw_snapshots_source_check "
-        "CHECK (source IN ('api-football', 'local-fixture', 'soccerdata'))"
-    ),
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_constraint
+            WHERE conname = 'raw_snapshots_source_check'
+              AND conrelid = 'raw_snapshots'::regclass
+              AND pg_get_constraintdef(oid) LIKE '%soccerdata%'
+        ) THEN
+            ALTER TABLE raw_snapshots DROP CONSTRAINT IF EXISTS raw_snapshots_source_check;
+            ALTER TABLE raw_snapshots ADD CONSTRAINT raw_snapshots_source_check
+                CHECK (source IN ('api-football', 'local-fixture', 'soccerdata'));
+        END IF;
+    END $$;
+    """,
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_constraint
+            WHERE conrelid = 'raw_snapshots'::regclass
+              AND contype = 'u'
+              AND pg_get_constraintdef(oid) = 'UNIQUE (endpoint, params_hash, source)'
+        ) THEN
+            ALTER TABLE raw_snapshots DROP CONSTRAINT IF EXISTS raw_snapshots_endpoint_params_hash_key;
+            ALTER TABLE raw_snapshots ADD CONSTRAINT raw_snapshots_endpoint_params_hash_source_key
+                UNIQUE (endpoint, params_hash, source);
+        END IF;
+    END $$;
+    """,
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_constraint
+            WHERE conrelid = 'player_season_stats'::regclass
+              AND contype = 'u'
+              AND pg_get_constraintdef(oid) = 'UNIQUE (player_id, team_id, league_id, season, source)'
+        ) THEN
+            ALTER TABLE player_season_stats DROP CONSTRAINT IF EXISTS player_season_stats_player_id_team_id_league_id_season_key;
+            ALTER TABLE player_season_stats ADD CONSTRAINT player_season_stats_player_team_league_season_source_key
+                UNIQUE (player_id, team_id, league_id, season, source);
+        END IF;
+    END $$;
+    """,
     "ALTER TABLE player_season_stats ADD COLUMN IF NOT EXISTS xg DOUBLE PRECISION",
     "ALTER TABLE player_season_stats ADD COLUMN IF NOT EXISTS npxg DOUBLE PRECISION",
     "ALTER TABLE player_season_stats ADD COLUMN IF NOT EXISTS xa DOUBLE PRECISION",
@@ -191,7 +238,7 @@ INSERT INTO player_season_stats (
     %(source)s, %(fetched_at)s, %(completeness_ratio)s, %(missing_fields_json)s, %(validation_warnings_json)s,
     %(sample_tier)s, NOW()
 )
-ON CONFLICT (player_id, team_id, league_id, season) DO UPDATE SET
+ON CONFLICT (player_id, team_id, league_id, season, source) DO UPDATE SET
     player_name = EXCLUDED.player_name,
     firstname = EXCLUDED.firstname,
     lastname = EXCLUDED.lastname,
@@ -344,31 +391,50 @@ class PostgresCacheRepository:
 
     def is_ready(self) -> bool:
         """Return True when all required cache tables exist in the active schema."""
+        placeholders = ", ".join("%s" for _ in REQUIRED_TABLES)
         with self._connection() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT table_name
                 FROM information_schema.tables
                 WHERE table_schema = current_schema()
-                  AND table_name IN (%s, %s, %s)
+                  AND table_name IN ({placeholders})
                 """,
                 REQUIRED_TABLES,
             ).fetchall()
             present = {row["table_name"] for row in rows}
             return all(tbl in present for tbl in REQUIRED_TABLES)
 
-    def get_raw_snapshot(self, endpoint: str, params_hash: str) -> RawSnapshot | None:
-        """Fetch a cached raw API snapshot by (endpoint, params_hash)."""
+    def get_raw_snapshot(
+        self,
+        endpoint: str,
+        params_hash: str,
+        source: str | None = None,
+    ) -> RawSnapshot | None:
+        """Fetch a cached raw API snapshot by (endpoint, params_hash) and optional source."""
         with self._connection() as conn:
-            row = conn.execute(
-                """
-                SELECT id, endpoint, params_hash, params_json, payload_json, source, fetched_at,
-                       CAST(created_at AS TEXT) AS created_at
-                FROM raw_snapshots
-                WHERE endpoint = %s AND params_hash = %s
-                """,
-                (endpoint, params_hash),
-            ).fetchone()
+            if source is not None:
+                row = conn.execute(
+                    """
+                    SELECT id, endpoint, params_hash, params_json, payload_json, source, fetched_at,
+                           CAST(created_at AS TEXT) AS created_at
+                    FROM raw_snapshots
+                    WHERE endpoint = %s AND params_hash = %s AND source = %s
+                    """,
+                    (endpoint, params_hash, source),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT id, endpoint, params_hash, params_json, payload_json, source, fetched_at,
+                           CAST(created_at AS TEXT) AS created_at
+                    FROM raw_snapshots
+                    WHERE endpoint = %s AND params_hash = %s
+                    ORDER BY fetched_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (endpoint, params_hash),
+                ).fetchone()
             if row is None:
                 return None
             return RawSnapshot(
@@ -391,7 +457,7 @@ class PostgresCacheRepository:
         fetched_at: str,
         params: dict[str, Any] | None = None,
     ) -> None:
-        """Insert or update a raw JSON snapshot keyed by (endpoint, params_hash)."""
+        """Insert or update a raw JSON snapshot keyed by (endpoint, params_hash, source)."""
         params_json = json.dumps(params or {}, sort_keys=True, ensure_ascii=True, default=str)
         payload_json = json.dumps(payload, ensure_ascii=False)
         with self._connection() as conn:
@@ -400,10 +466,9 @@ class PostgresCacheRepository:
                 INSERT INTO raw_snapshots (
                     endpoint, params_hash, params_json, payload_json, source, fetched_at
                 ) VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (endpoint, params_hash) DO UPDATE SET
+                ON CONFLICT (endpoint, params_hash, source) DO UPDATE SET
                     params_json = EXCLUDED.params_json,
                     payload_json = EXCLUDED.payload_json,
-                    source = EXCLUDED.source,
                     fetched_at = EXCLUDED.fetched_at,
                     created_at = NOW()
                 """,
@@ -411,12 +476,32 @@ class PostgresCacheRepository:
             )
 
     def upsert_player_season_stats(self, records: list[NormalizedPlayerSeason]) -> int:
-        """Upsert normalized player-season records at (player_id, team_id, league_id, season) grain."""
+        """Upsert normalized player-season records at (player_id, team_id, league_id, season, source) grain."""
         if not records:
             return 0
         rows_to_upsert = [_record_to_row_params(record) for record in records]
         with self._connection() as conn:
             with conn.cursor() as cur:
+                cur.executemany(_PG_UPSERT_PLAYER_SQL, rows_to_upsert)
+        return len(records)
+
+    def replace_season_source_stats(
+        self,
+        league_id: int,
+        season: int,
+        source: str,
+        records: list[NormalizedPlayerSeason],
+    ) -> int:
+        """Atomically replace all rows for (league_id, season, source) to prune stale entries."""
+        if not records:
+            return 0
+        rows_to_upsert = [_record_to_row_params(record) for record in records]
+        with self._connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM player_season_stats WHERE league_id = %s AND season = %s AND source = %s",
+                    (league_id, season, source),
+                )
                 cur.executemany(_PG_UPSERT_PLAYER_SQL, rows_to_upsert)
         return len(records)
 
@@ -426,14 +511,19 @@ class PostgresCacheRepository:
         season: int | None = None,
         search: str | None = None,
         position_group: str | None = None,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
-        """Query cached player-season records with optional season, search, and position filters."""
+        """Query cached player-season records with optional season, search, position, and source filters."""
         clauses = ["league_id = %s"]
         params: list[Any] = [league_id]
 
         if season is not None:
             clauses.append("season = %s")
             params.append(season)
+
+        if source is not None:
+            clauses.append("source = %s")
+            params.append(source)
 
         if (
             position_group is not None
@@ -468,8 +558,9 @@ class PostgresCacheRepository:
         league_id: int = 140,
         season: int | None = None,
         team_id: int | None = None,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
-        """Fetch all cached records for a specific player across seasons/teams."""
+        """Fetch all cached records for a specific player across seasons/teams and optional source."""
         clauses = ["player_id = %s", "league_id = %s"]
         params: list[Any] = [player_id, league_id]
         if season is not None:
@@ -478,6 +569,9 @@ class PostgresCacheRepository:
         if team_id is not None:
             clauses.append("team_id = %s")
             params.append(team_id)
+        if source is not None:
+            clauses.append("source = %s")
+            params.append(source)
 
         sql = (
             "SELECT * FROM player_season_stats "
@@ -493,40 +587,65 @@ class PostgresCacheRepository:
         league_id: int,
         season: int,
         position_group: str,
+        source: str | None = None,
     ) -> list[NormalizedPlayerSeason]:
         """Return all cached records in a (league_id, season, position_group) cohort."""
+        clauses = ["league_id = %s", "season = %s", "position_group = %s"]
+        params: list[Any] = [league_id, season, position_group]
+        if source is not None:
+            clauses.append("source = %s")
+            params.append(source)
         with self._connection() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT * FROM player_season_stats
-                WHERE league_id = %s AND season = %s AND position_group = %s
+                WHERE {' AND '.join(clauses)}
                 ORDER BY COALESCE(minutes, -1) DESC, player_id ASC, team_id ASC
                 """,
-                (league_id, season, position_group),
+                params,
             ).fetchall()
             return [_row_to_normalized_player(row) for row in rows]
 
-    def get_season_player_counts(self, league_id: int = 140) -> dict[int, int]:
-        """Return distinct player counts per season for a league."""
+    def get_season_player_counts(
+        self,
+        league_id: int = 140,
+        source: str | None = None,
+    ) -> dict[int, int]:
+        """Return distinct player counts per season for a league and optional source."""
+        clauses = ["league_id = %s"]
+        params: list[Any] = [league_id]
+        if source is not None:
+            clauses.append("source = %s")
+            params.append(source)
         with self._connection() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT season, COUNT(DISTINCT player_id) AS cnt
                 FROM player_season_stats
-                WHERE league_id = %s
+                WHERE {' AND '.join(clauses)}
                 GROUP BY season
                 ORDER BY season ASC
                 """,
-                (league_id,),
+                params,
             ).fetchall()
             return {int(row["season"]): int(row["cnt"]) for row in rows}
 
-    def has_cached_season(self, league_id: int, season: int) -> bool:
-        """Return True if at least one player record exists for (league_id, season)."""
+    def has_cached_season(
+        self,
+        league_id: int,
+        season: int,
+        source: str | None = None,
+    ) -> bool:
+        """Return True if at least one player record exists for (league_id, season) and optional source."""
+        clauses = ["league_id = %s", "season = %s"]
+        params: list[Any] = [league_id, season]
+        if source is not None:
+            clauses.append("source = %s")
+            params.append(source)
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT 1 AS present FROM player_season_stats WHERE league_id = %s AND season = %s LIMIT 1",
-                (league_id, season),
+                f"SELECT 1 AS present FROM player_season_stats WHERE {' AND '.join(clauses)} LIMIT 1",
+                params,
             ).fetchone()
             return row is not None
 
